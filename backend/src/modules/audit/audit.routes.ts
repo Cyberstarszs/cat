@@ -10,13 +10,14 @@ export const auditRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
         actor_id?: string;
         action?: string;
         entity_type?: string;
+        search?: string;
         from?: string;
         to?: string;
         limit?: string;
         offset?: string;
       };
 
-      const limit = Math.min(Math.max(parseInt(query.limit || '50', 10), 1), 100);
+      const limit = Math.min(Math.max(parseInt(query.limit || '50', 10), 1), 500);
       const offset = Math.max(parseInt(query.offset || '0', 10), 0);
 
       const conditions: string[] = [];
@@ -38,6 +39,15 @@ export const auditRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
         params.push(query.entity_type);
       }
 
+      if (query.search && query.search.trim()) {
+        const s = `%${query.search.toLowerCase().trim()}%`;
+        conditions.push(
+          `(lower(a.action) LIKE $${paramIndex} OR lower(a.entity_type) LIKE $${paramIndex} OR lower(COALESCE(a.reason, '')) LIKE $${paramIndex} OR lower(COALESCE(u.email, '')) LIKE $${paramIndex} OR a.ip_address LIKE $${paramIndex})`
+        );
+        params.push(s);
+        paramIndex++;
+      }
+
       if (query.from) {
         const fromDate = new Date(query.from);
         if (!isNaN(fromDate.getTime())) {
@@ -47,7 +57,8 @@ export const auditRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
       }
 
       if (query.to) {
-        const toDate = new Date(query.to);
+        const toStr = query.to.trim();
+        const toDate = toStr.length === 10 ? new Date(`${toStr}T23:59:59.999Z`) : new Date(toStr);
         if (!isNaN(toDate.getTime())) {
           conditions.push(`a.created_at <= $${paramIndex++}`);
           params.push(toDate.toISOString());
@@ -58,7 +69,10 @@ export const auditRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) 
 
       // Count query
       const countRes = await pool.query(
-        `SELECT COUNT(*) AS total FROM audit_logs a ${whereClause};`,
+        `SELECT COUNT(*) AS total 
+         FROM audit_logs a 
+         LEFT JOIN users u ON u.id = a.actor_id 
+         ${whereClause};`,
         params
       );
       const total = parseInt(countRes.rows[0].total, 10);

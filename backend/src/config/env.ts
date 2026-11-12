@@ -24,6 +24,13 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.string().email().optional().default('admin@fia.kampus.ac.id'),
   ADMIN_PASSWORD: z.string().min(10).optional().default('AdminPassword123!'),
   UNIRA_API_BASE_URL: z.string().default('https://api.unira.ac.id'),
+  SMTP_HOST: z.string().optional().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().optional().default(587),
+  SMTP_SECURE: z.coerce.boolean().optional().default(false),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM_NAME: z.string().optional().default('CAT FIA Universitas Madura'),
+  SMTP_FROM_EMAIL: z.string().optional().default('chris02311p@gmail.com'),
 });
 
 const parsed = envSchema.safeParse(process.env);

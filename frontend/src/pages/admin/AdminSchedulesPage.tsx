@@ -1,4 +1,23 @@
+// Otomatis menentukan nama sesi berdasarkan pilihan slot/jam (Sesi 1 - 4)
+export function getAutoSessionName(dateTimeStr: string): string {
+  if (!dateTimeStr || dateTimeStr.length < 16) return 'Sesi 1';
+  const time = dateTimeStr.slice(11, 16);
+  if (time === '08:00') return 'Sesi 1';
+  if (time === '10:00') return 'Sesi 2';
+  if (time === '13:00') return 'Sesi 3';
+  if (time === '15:30') return 'Sesi 4';
+
+  const [hours, mins] = time.split(':').map(Number);
+  const totalMins = (hours || 0) * 60 + (mins || 0);
+  if (totalMins < 10 * 60) return 'Sesi 1';
+  if (totalMins < 12 * 60 + 30) return 'Sesi 2';
+  if (totalMins < 15 * 60) return 'Sesi 3';
+  return 'Sesi 4';
+}
+
 import React, { useEffect, useState, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { AdminParticipantsPage } from './AdminParticipantsPage';
 import { sessionService, examService, reportService, questionService } from '../../services';
 import { ExamSession, Exam, SessionEnrollment, CandidateResponse, CandidateStudent } from '../../types';
 import { useToast } from '../../context/ToastContext';
@@ -13,6 +32,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { CardSkeleton, Skeleton } from '../../components/ui/Skeleton';
 import { EmptyState, ErrorAlert } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import {
   Plus,
   Calendar,
@@ -38,16 +58,42 @@ import {
   Trash2,
   Ban,
   UserMinus,
+  Send,
+  Mail,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 export interface QuestionYearDetail {
-  year: number;
+  year: number | string;
   total_count: number;
   active_count: number;
 }
 
 export const AdminSchedulesPage: React.FC = () => {
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<'schedules' | 'monitoring' | 'participants'>(
+    tabParam === 'monitoring' ? 'monitoring' : tabParam === 'participants' ? 'participants' : 'schedules'
+  );
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'monitoring') setActiveTab('monitoring');
+    else if (t === 'participants') setActiveTab('participants');
+    else setActiveTab('schedules');
+  }, [searchParams]);
+
+  const handleTabChange = (tab: 'schedules' | 'monitoring' | 'participants') => {
+    setActiveTab(tab);
+    if (tab === 'schedules') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab });
+    }
+  };
+
   const [sessions, setSessions] = useState<ExamSession[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [availableQuestionYears, setAvailableQuestionYears] = useState<QuestionYearDetail[]>([]);
@@ -55,6 +101,15 @@ export const AdminSchedulesPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'scheduled' | 'completed' | 'cancelled'>('all');
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+  const [publishingSessionId, setPublishingSessionId] = useState<string | null>(null);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
   const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
   const [unenrollingStudentId, setUnenrollingStudentId] = useState<string | null>(null);
@@ -80,6 +135,10 @@ export const AdminSchedulesPage: React.FC = () => {
   const [editEndsAt, setEditEndsAt] = useState('');
   const [savingEditSession, setSavingEditSession] = useState(false);
 
+  // Auto Session Name (Mengikuti pilihan slot Sesi 1 - 4)
+  const autoSessionName = useMemo(() => getAutoSessionName(startsAt), [startsAt]);
+  const autoEditSessionName = useMemo(() => getAutoSessionName(editStartsAt), [editStartsAt]);
+
   // Enroll Participants Modal (FR-S04)
   const [enrollModalOpen, setEnrollModalOpen] = useState(false);
   const [activeSessionForEnroll, setActiveSessionForEnroll] = useState<ExamSession | null>(null);
@@ -88,6 +147,7 @@ export const AdminSchedulesPage: React.FC = () => {
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [candidateSearch, setCandidateSearch] = useState('');
   const [candidateFilter, setCandidateFilter] = useState<'available' | 'all' | 'other_session'>('available');
+  const [candidateCohortFilter, setCandidateCohortFilter] = useState('all');
   const [selectedIdentifiers, setSelectedIdentifiers] = useState<string[]>([]);
   const [identifiersText, setIdentifiersText] = useState('');
   const [remainingExcessNIMs, setRemainingExcessNIMs] = useState<string[]>([]);
@@ -100,6 +160,9 @@ export const AdminSchedulesPage: React.FC = () => {
   const [enrolledStudents, setEnrolledStudents] = useState<SessionEnrollment[]>([]);
   const [loadingEnrollments, setLoadingEnrollments] = useState(false);
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const [resendingAllEmails, setResendingAllEmails] = useState(false);
+  const [resendingEmailId, setResendingEmailId] = useState<string | null>(null);
+  const [showPasswordsInModal, setShowPasswordsInModal] = useState(false);
 
   // Live Proctor & BAP State (Fitur A & C)
   const [proctorModalOpen, setProctorModalOpen] = useState(false);
@@ -146,10 +209,12 @@ export const AdminSchedulesPage: React.FC = () => {
 
       const currentYear = new Date().getFullYear();
       let details: QuestionYearDetail[] = yearsDetails || [];
-      if (!details.some((d) => d.year === currentYear)) {
+      if (!details.some((d) => String(d.year) === String(currentYear))) {
         details.push({ year: currentYear, total_count: 0, active_count: 0 });
       }
-      details = details.sort((a, b) => b.year - a.year);
+      details = details.sort((a, b) =>
+        String(b.year).localeCompare(String(a.year), undefined, { numeric: true })
+      );
       setAvailableQuestionYears(details);
 
       if (examsData.length > 0 && !selectedExamId) {
@@ -209,7 +274,7 @@ export const AdminSchedulesPage: React.FC = () => {
       await sessionService.createSession({
         exam_id: selectedExamId,
         code: sessionCode.trim().toUpperCase(),
-        name: sessionName.trim(),
+        name: autoSessionName,
         starts_at: wibInputToISOString(startsAt),
         ends_at: wibInputToISOString(endsAt),
         capacity: sessionCapacity ? parseInt(sessionCapacity, 10) : 27,
@@ -246,7 +311,7 @@ export const AdminSchedulesPage: React.FC = () => {
     setSavingEditSession(true);
     try {
       await sessionService.updateSession(editingSession.id, {
-        name: editSessionName.trim(),
+        name: autoEditSessionName,
         starts_at: wibInputToISOString(editStartsAt),
         ends_at: wibInputToISOString(editEndsAt),
         capacity: editSessionCapacity ? parseInt(editSessionCapacity, 10) : 27,
@@ -281,6 +346,7 @@ export const AdminSchedulesPage: React.FC = () => {
     setSelectedIdentifiers([]);
     setCandidateSearch('');
     setCandidateFilter('available');
+    setCandidateCohortFilter('all');
     setEnrollPreview(null);
     setEnrollModalOpen(true);
     fetchCandidatesForSession(sess.id);
@@ -389,11 +455,14 @@ export const AdminSchedulesPage: React.FC = () => {
       const res = await sessionService.enrollStudents(activeSessionForEnroll.id, list);
       if (res.skipped && res.skipped.length > 0) {
         showToast(
-          `Pendaftaran selesai: ${res.enrolled} peserta berhasil didaftarkan, ${res.skipped.length} dilewati (cek preview untuk alasan).`,
+          `Pendaftaran selesai: ${res.enrolled} peserta berhasil didaftarkan, ${res.skipped.length} dilewati. Akun login & jadwal otomatis dijadwalkan ke email peserta (anti-spam queue).`,
           'warning'
         );
       } else {
-        showToast(`Berhasil mendaftarkan ${res.enrolled || list.length} peserta ke sesi ini!`, 'success');
+        showToast(
+          `Berhasil mendaftarkan ${res.enrolled || list.length} peserta ke sesi ini! Akun login & jadwal otomatis dikirim ke email masing-masing peserta.`,
+          'success'
+        );
       }
       setEnrollModalOpen(false);
       fetchSessionsAndExams();
@@ -418,6 +487,40 @@ export const AdminSchedulesPage: React.FC = () => {
     }
   };
 
+  const handleResendAllCredentials = async () => {
+    if (!activeSessionForEnroll) return;
+    const confirmed = await alert.confirm({
+      title: 'Kirim Ulang Email Kredensial?',
+      text: `Sistem akan mengirimkan email resmi berisi jadwal dan akun login (NIM & Password) ke seluruh (${enrolledStudents.length}) peserta sesi "${activeSessionForEnroll.name}". Pengiriman diproses melalui antrean background dengan perlindungan anti-spam.`,
+      confirmButtonText: 'Ya, Kirim Email',
+      isDangerous: false,
+    });
+    if (!confirmed) return;
+
+    setResendingAllEmails(true);
+    try {
+      const res = await sessionService.resendSessionCredentials(activeSessionForEnroll.id);
+      showToast(res.message || `Berhasil mengantrekan ${res.count} email kredensial peserta sesi.`, 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Gagal mengirim email kredensial.', 'error');
+    } finally {
+      setResendingAllEmails(false);
+    }
+  };
+
+  const handleResendSingleCredential = async (studentId: string, studentName: string) => {
+    if (!activeSessionForEnroll) return;
+    setResendingEmailId(studentId);
+    try {
+      await sessionService.resendSessionCredentials(activeSessionForEnroll.id, studentId);
+      showToast(`Email kredensial untuk ${studentName} berhasil dimasukkan ke antrean kirim!`, 'success');
+    } catch (err: any) {
+      showToast(err.message || 'Gagal mengirim email kredensial.', 'error');
+    } finally {
+      setResendingEmailId(null);
+    }
+  };
+
   const handleFinalizeSession = async (sess: ExamSession) => {
     const confirmed = await alert.confirm({
       title: 'Finalisasi Sesi Ujian?',
@@ -432,6 +535,27 @@ export const AdminSchedulesPage: React.FC = () => {
       fetchSessionsAndExams();
     } catch (err: any) {
       alert.error('Gagal Memfinalisasi Sesi', err?.response?.data?.message || err.message || 'Terjadi kesalahan sistem.');
+    }
+  };
+
+  const handlePublishSession = async (sess: ExamSession) => {
+    const confirmed = await alert.confirm({
+      title: 'Publikasikan Sesi Ujian?',
+      text: `Sesi "${sess.name}" (${sess.code}) akan dipublikasikan dan dibuka untuk pendaftaran/pengerjaan peserta sesuai jadwal.`,
+      confirmButtonText: 'Ya, Publikasikan Sesi',
+      isDangerous: false,
+    });
+    if (!confirmed) return;
+
+    setPublishingSessionId(sess.id);
+    try {
+      await sessionService.publishSession(sess.id);
+      alert.toast(`Sesi "${sess.name}" berhasil dipublikasikan!`, 'success');
+      fetchSessionsAndExams();
+    } catch (err: any) {
+      alert.error('Gagal Mempublikasikan Sesi', err?.response?.data?.message || err.message || 'Terjadi kesalahan sistem.');
+    } finally {
+      setPublishingSessionId(null);
     }
   };
 
@@ -566,6 +690,7 @@ export const AdminSchedulesPage: React.FC = () => {
   const filteredCandidates: CandidateStudent[] = (candidateData?.candidates || []).filter((cand: CandidateStudent) => {
     if (candidateFilter === 'available' && cand.status !== 'available') return false;
     if (candidateFilter === 'other_session' && cand.status !== 'enrolled_other_session') return false;
+    if (candidateCohortFilter !== 'all' && !cand.identifier.startsWith(candidateCohortFilter)) return false;
     if (candidateSearch.trim()) {
       const q = candidateSearch.toLowerCase();
       const mId = cand.identifier.toLowerCase().includes(q);
@@ -578,54 +703,381 @@ export const AdminSchedulesPage: React.FC = () => {
     return true;
   });
 
+  const candidateAvailableCohorts = useMemo(() => {
+    const set = new Set<string>();
+    (candidateData?.candidates || []).forEach((c) => {
+      const match = c.identifier.match(/^(\d{4})/);
+      if (match) set.add(match[1]);
+    });
+    return Array.from(set).sort().reverse();
+  }, [candidateData]);
+
+  const visibleAvailableCandidates = useMemo(() => {
+    return filteredCandidates.filter((c) => c.status === 'available');
+  }, [filteredCandidates]);
+
+  const areAllVisibleSelected =
+    visibleAvailableCandidates.length > 0 &&
+    visibleAvailableCandidates.every((c) => selectedIdentifiers.includes(c.identifier));
+
+  const handleToggleSelectAllVisible = () => {
+    if (!candidateData) return;
+    const remainingSlots = candidateData.session.remaining_slots;
+    if (areAllVisibleSelected) {
+      const visibleIds = visibleAvailableCandidates.map((c) => c.identifier);
+      setSelectedIdentifiers((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      const newSelected = [...selectedIdentifiers];
+      for (const cand of visibleAvailableCandidates) {
+        if (!newSelected.includes(cand.identifier) && newSelected.length < remainingSlots) {
+          newSelected.push(cand.identifier);
+        }
+      }
+      setSelectedIdentifiers(newSelected);
+      if (newSelected.length >= remainingSlots) {
+        showToast(`Batas kuota sesi (${remainingSlots} peserta) telah tercapai.`, 'info');
+      }
+    }
+  };
+
+  const activeSessions = useMemo(() => sessions.filter((s) => s.status === 'active'), [sessions]);
+  const scheduledSessions = useMemo(() => sessions.filter((s) => s.status === 'scheduled'), [sessions]);
+  const completedSessions = useMemo(() => sessions.filter((s) => s.status === 'completed'), [sessions]);
+  const totalEnrolled = useMemo(() => sessions.reduce((acc, s) => acc + (Number(s.enrolled_count) || 0), 0), [sessions]);
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
-        <div>
-          <div className="eyebrow mb-1">JADWAL SESI</div>
-          <h1 className="font-display font-bold text-2xl text-[#24212b]">
-            Jadwal Sesi Ujian
-          </h1>
-          <p className="text-xs text-[#595562] mt-0.5">
-            Kelola jadwal sesi ujian dan alokasi peserta lab komputer.
-          </p>
-        </div>
+      {/* Tab Navigasi Minimalis: Jadwal & Sesi vs Monitoring Live vs Data Peserta */}
+      <div className="flex items-center gap-1 p-1 bg-[#f4effa] rounded-lg w-fit border border-[#e6e1eb]">
+        <button
+          type="button"
+          onClick={() => handleTabChange('schedules')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'schedules'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          <span>Jadwal & Sesi Ujian</span>
+          <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#eae2f5] text-[#583682] font-semibold">
+            {sessions.length}
+          </span>
+        </button>
 
-        <Button variant="primary" onClick={openCreateModal} leftIcon={<Plus className="w-4 h-4" />}>
-          Buat Sesi Baru
-        </Button>
+        <button
+          type="button"
+          onClick={() => handleTabChange('monitoring')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'monitoring'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
+          }`}
+        >
+          <Radio className="w-3.5 h-3.5 text-[#583682]" />
+          <span>Monitoring Pelaksanaan</span>
+          {activeSessions.length > 0 ? (
+            <span className="flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-emerald-100 text-emerald-800 font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+              {activeSessions.length} Berjalan
+            </span>
+          ) : (
+            <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#eae2f5] text-[#583682] font-semibold">
+              Live
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('participants')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'participants'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Direktori Peserta</span>
+        </button>
       </div>
 
-      {error && <ErrorAlert message={error} onRetry={fetchSessionsAndExams} />}
+      {activeTab === 'participants' ? (
+        <AdminParticipantsPage hideHeaderTitle={true} />
+      ) : activeTab === 'monitoring' ? (
+        /* ==================== TAB 2: LIVE MONITORING & PROCTORING ==================== */
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="font-display font-bold text-xl sm:text-2xl text-[#24212b]">
+                  Monitoring Pelaksanaan Ujian
+                </h1>
+                {activeSessions.length > 0 && (
+                  <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+                    {activeSessions.length} Sesi Berjalan
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[#706a7c] mt-0.5">
+                Pusat pengawasan realtime pengawas ujian, rilis PIN/token, perpanjangan waktu, dan aktivitas proctoring lab.
+              </p>
+            </div>
 
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="w-full sm:max-w-md">
-          <Input
-            placeholder="Cari sesi"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            leftIcon={<Search className="w-4 h-4 text-gray-400" />}
-          />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={fetchSessionsAndExams}
+                leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+                className="text-xs font-bold"
+              >
+                Segarkan Data
+              </Button>
+            </div>
+          </div>
+
+          {/* Quick Metrics Bar */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div className="p-4 bg-white border border-[#e6e1eb] rounded-[10px] shadow-2xs">
+              <span className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider block mb-1">
+                Sesi Sedang Berjalan
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-2xl text-[#287a58]">
+                  {activeSessions.length}
+                </span>
+                <span className="text-xs text-[#706a7c]">sesi aktif</span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-white border border-[#e6e1eb] rounded-[10px] shadow-2xs">
+              <span className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider block mb-1">
+                Sesi Terjadwal
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-2xl text-[#583682]">
+                  {scheduledSessions.length}
+                </span>
+                <span className="text-xs text-[#706a7c]">siaga</span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-white border border-[#e6e1eb] rounded-[10px] shadow-2xs">
+              <span className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider block mb-1">
+                Sesi Selesai
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-2xl text-[#24212b]">
+                  {completedSessions.length}
+                </span>
+                <span className="text-xs text-[#706a7c]">sesi</span>
+              </div>
+            </div>
+
+            <div className="p-4 bg-white border border-[#e6e1eb] rounded-[10px] shadow-2xs">
+              <span className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider block mb-1">
+                Total Peserta Plotting
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display font-bold text-2xl text-[#583682]">
+                  {totalEnrolled}
+                </span>
+                <span className="text-xs text-[#706a7c]">peserta</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Active Sessions List or Standby State */}
+          {activeSessions.length > 0 ? (
+            <div className="space-y-4">
+              <h2 className="font-display font-bold text-base text-[#24212b] flex items-center gap-2">
+                <Radio className="w-4 h-4 text-emerald-600 animate-pulse" />
+                <span>Sesi yang Sedang Berjalan Saat Ini</span>
+              </h2>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {activeSessions.map((sess) => (
+                  <div
+                    key={sess.id}
+                    className="p-5 bg-white border-2 border-[#583682]/20 hover:border-[#583682] rounded-[12px] shadow-xs flex flex-col justify-between gap-4 transition"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-xs font-bold text-[#583682] bg-[#eae2f5] px-2 py-0.5 rounded">
+                              {sess.code}
+                            </span>
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse" />
+                              Sedang Berlangsung
+                            </span>
+                          </div>
+                          <h3 className="font-display font-bold text-lg text-[#24212b] mt-1.5">
+                            {sess.name}
+                          </h3>
+                          <p className="text-xs text-[#706a7c]">
+                            Paket: <strong>{sess.exam_title || 'Paket Ujian'}</strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3 py-3 border-y border-[#f0ebf5] text-xs">
+                        <div>
+                          <span className="text-[#8a7f96] block text-[11px]">Waktu Ujian (WIB):</span>
+                          <span className="font-semibold text-[#24212b]">
+                            {formatWIBDateTime(sess.starts_at).slice(11, 16)} - {formatWIBDateTime(sess.ends_at).slice(11, 16)} WIB
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[#8a7f96] block text-[11px]">Kapasitas Lab:</span>
+                          <span className="font-semibold text-[#24212b]">
+                            <strong>{sess.enrolled_count || 0}</strong> / {sess.capacity || 27} PC Terisi
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-2">
+                      <Button
+                        variant="primary"
+                        onClick={() => handleOpenProctor(sess)}
+                        leftIcon={<Radio className="w-4 h-4 text-red-400 animate-pulse" />}
+                        className="text-xs font-bold flex-1"
+                      >
+                        Buka Konsol Pengawas (Live Proctor)
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() => handleExportBapPDF(sess)}
+                        leftIcon={<FileText className="w-3.5 h-3.5" />}
+                        className="text-xs font-bold"
+                        title="Cetak Berita Acara / Presensi"
+                      >
+                        BAP Presensi
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        onClick={() => handleFinalizeSession(sess)}
+                        className="text-xs text-[#706a7c] hover:text-[#24212b]"
+                        title="Tutup & Finalisasi Sesi"
+                      >
+                        Finalisasi
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            /* Standby Card */
+            <div className="p-8 bg-white border border-[#e6e1eb] rounded-[12px] shadow-2xs text-center space-y-4">
+              <div className="w-14 h-14 rounded-full bg-[#faf6fd] border border-[#eae2f5] text-[#583682] flex items-center justify-center mx-auto shadow-2xs">
+                <Radio className="w-6 h-6 text-[#583682]" />
+              </div>
+              <div className="max-w-md mx-auto">
+                <h3 className="font-display font-bold text-lg text-[#24212b] mb-1">
+                  Tidak Ada Sesi Ujian yang Sedang Berjalan
+                </h3>
+                <p className="text-xs text-[#706a7c] leading-relaxed">
+                  Seluruh 27 PC Lab Komputer FIA Universitas Madura dalam status siaga. Anda dapat memantau sesi yang terjadwal di bawah atau mengaktifkan sesi dari tab Jadwal Sesi.
+                </p>
+              </div>
+
+              {scheduledSessions.length > 0 && (
+                <div className="pt-4 max-w-2xl mx-auto border-t border-[#f0ebf5]">
+                  <span className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider block mb-3 text-left">
+                    Sesi Terjadwal Berikutnya ({scheduledSessions.length})
+                  </span>
+                  <div className="space-y-2 text-left">
+                    {scheduledSessions.slice(0, 3).map((sess) => (
+                      <div
+                        key={sess.id}
+                        className="p-3 bg-[#faf9fc] border border-[#e6e1eb] rounded-[8px] flex items-center justify-between gap-3 text-xs"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-[#583682]">{sess.code}</span>
+                            <span className="font-semibold text-[#24212b]">{sess.name}</span>
+                          </div>
+                          <span className="text-[11px] text-[#8a7f96]">
+                            {formatWIBDateTime(sess.starts_at)} · {sess.enrolled_count || 0} Peserta Terdaftar
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <Button
+                            variant="secondary"
+                            onClick={() => handleOpenProctor(sess)}
+                            leftIcon={<Radio className="w-3.5 h-3.5 text-red-600" />}
+                            className="text-xs font-bold h-8"
+                          >
+                            Konsol Proctor
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
+      ) : (
+        /* ==================== TAB 1: SCHEDULES MANAGEMENT ==================== */
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+            <div>
+              <h1 className="font-display font-bold text-xl sm:text-2xl text-[#24212b]">
+                Jadwal Sesi Ujian
+              </h1>
+              <p className="text-xs text-[#706a7c] mt-0.5">
+                Kelola jadwal sesi ujian, alokasi kapasitas lab komputer, dan cetak dokumen ujian.
+              </p>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <Filter className="w-4 h-4 text-[#595562] shrink-0" />
-          <span className="text-xs text-[#595562] font-semibold whitespace-nowrap">Status Sesi:</span>
-          <select
-            value={statusFilter}
-            onChange={(e: any) => setStatusFilter(e.target.value)}
-            className="h-10 px-3 text-xs bg-white border border-[#e6e1eb] rounded text-[#24212b] font-medium focus:border-[#583682] outline-none"
-          >
-            <option value="all">Semua Status ({sessions.length})</option>
-            <option value="active">Sedang Berjalan ({sessions.filter((s) => s.status === 'active').length})</option>
-            <option value="scheduled">Terjadwal ({sessions.filter((s) => s.status === 'scheduled').length})</option>
-            <option value="completed">Selesai ({sessions.filter((s) => s.status === 'completed').length})</option>
-            <option value="cancelled">Dibatalkan ({sessions.filter((s) => s.status === 'cancelled').length})</option>
-          </select>
-        </div>
-      </div>
+            <Button
+              variant="primary"
+              onClick={openCreateModal}
+              leftIcon={<Plus className="w-4 h-4" />}
+              className="text-xs font-bold"
+            >
+              Buat Sesi Baru
+            </Button>
+          </div>
 
-      <Card hasShadow className="overflow-hidden p-0">
+          {error && <ErrorAlert message={error} onRetry={fetchSessionsAndExams} />}
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="w-full sm:max-w-md">
+              <Input
+                placeholder="Cari kode atau nama sesi..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                leftIcon={<Search className="w-3.5 h-3.5 text-gray-400" />}
+                className="h-9 text-xs"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Filter className="w-3.5 h-3.5 text-[#595562] shrink-0" />
+              <span className="text-xs text-[#706a7c] font-semibold whitespace-nowrap">Status:</span>
+              <select
+                value={statusFilter}
+                onChange={(e: any) => setStatusFilter(e.target.value)}
+                className="h-9 px-3 text-xs bg-white border border-[#e6e1eb] rounded text-[#24212b] font-medium focus:border-[#583682] outline-none cursor-pointer"
+              >
+                <option value="all">Semua Status ({sessions.length})</option>
+                <option value="active">Sedang Berjalan ({sessions.filter((s) => s.status === 'active').length})</option>
+                <option value="scheduled">Terjadwal ({sessions.filter((s) => s.status === 'scheduled').length})</option>
+                <option value="completed">Selesai ({sessions.filter((s) => s.status === 'completed').length})</option>
+                <option value="cancelled">Dibatalkan ({sessions.filter((s) => s.status === 'cancelled').length})</option>
+              </select>
+            </div>
+          </div>
+
+          <Card hasShadow className="overflow-hidden p-0 border border-[#e6e1eb]">
         {loading ? (
           <div className="p-6">
             <CardSkeleton />
@@ -640,7 +1092,8 @@ export const AdminSchedulesPage: React.FC = () => {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
                 <tr>
@@ -655,7 +1108,9 @@ export const AdminSchedulesPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6e1eb]">
-                {filteredSessions.map((sess) => (
+                {filteredSessions
+                  .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                  .map((sess) => (
                   <tr key={sess.id} className="hover:bg-[#faf9fc]/80 transition">
                     <td className="px-6 py-4 font-mono font-bold text-[#583682]">
                       <span className="bg-[#eae2f5] px-2 py-0.5 rounded">{sess.code}</span>
@@ -705,6 +1160,8 @@ export const AdminSchedulesPage: React.FC = () => {
                             ? 'neutral'
                             : sess.status === 'cancelled'
                             ? 'danger'
+                            : sess.status === 'draft'
+                            ? 'warning'
                             : 'purple'
                         }
                       >
@@ -714,6 +1171,8 @@ export const AdminSchedulesPage: React.FC = () => {
                           ? 'SELESAI'
                           : sess.status === 'cancelled'
                           ? 'DIBATALKAN'
+                          : sess.status === 'draft'
+                          ? 'DRAF'
                           : 'TERJADWAL'}
                       </Badge>
                     </td>
@@ -786,6 +1245,18 @@ export const AdminSchedulesPage: React.FC = () => {
                             <Download className="w-4 h-4" />
                           </button>
 
+                          {/* Publikasikan Sesi (Khusus Draf) */}
+                          {sess.status === 'draft' && (
+                            <button
+                              onClick={() => handlePublishSession(sess)}
+                              disabled={publishingSessionId === sess.id}
+                              className="p-1.5 text-blue-600 hover:bg-white rounded-md transition shadow-2xs cursor-pointer"
+                              title="Publikasikan Sesi (Buka untuk Pengerjaan)"
+                            >
+                              <Send className={`w-4 h-4 ${publishingSessionId === sess.id ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
+
                           {/* Finalisasi Sesi */}
                           {sess.status !== 'completed' && sess.status !== 'cancelled' && (
                             <button
@@ -810,7 +1281,7 @@ export const AdminSchedulesPage: React.FC = () => {
                           )}
 
                           {/* Hapus Sesi */}
-                          {(sess.status === 'scheduled' || sess.status === 'cancelled' || !sess.status) ? (
+                          {(sess.status === 'scheduled' || sess.status === 'cancelled' || sess.status === 'draft' || !sess.status) ? (
                             <button
                               onClick={() => handleDeleteSession(sess)}
                               disabled={deletingSessionId === sess.id}
@@ -839,8 +1310,24 @@ export const AdminSchedulesPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={Math.max(1, Math.ceil(filteredSessions.length / pageSize))}
+            totalItems={filteredSessions.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            itemLabel="sesi ujian"
+          />
+        </>
+      )}
+          </Card>
+        </div>
+      )}
 
       {/* Create Session Modal */}
       <Modal
@@ -848,20 +1335,20 @@ export const AdminSchedulesPage: React.FC = () => {
         onClose={() => setCreateModalOpen(false)}
         title="Buat Sesi"
         description="Atur paket, kapasitas, dan waktu ujian."
-        maxWidth="2xl"
+        maxWidth="lg"
         footer={
           exams.length > 0 ? (
-            <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 w-full">
-              <div className="text-[11px] text-[#595562] flex items-center gap-1.5 self-start sm:self-auto">
+            <div className="flex items-center justify-between gap-3 w-full">
+              <div className="text-[11px] text-[#706a7c] flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 text-[#583682] shrink-0" />
-                <span>Lab Komputer FIA: <strong className="text-[#24212b]">27 PC</strong></span>
+                <span>Lab Komputer: <strong>27 PC</strong></span>
               </div>
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   variant="ghost"
                   onClick={() => setCreateModalOpen(false)}
-                  className="text-xs w-full sm:w-auto"
+                  className="text-xs"
                 >
                   Batal
                 </Button>
@@ -871,7 +1358,7 @@ export const AdminSchedulesPage: React.FC = () => {
                   variant="primary"
                   isLoading={savingSession}
                   leftIcon={<Plus className="w-4 h-4" />}
-                  className="text-xs w-full sm:w-auto shadow-xs"
+                  className="text-xs shadow-xs"
                 >
                   Simpan
                 </Button>
@@ -904,20 +1391,12 @@ export const AdminSchedulesPage: React.FC = () => {
             </div>
           </div>
         ) : (
-          <form id="create-session-form" onSubmit={handleSaveSession} className="space-y-5">
-            {/* 1. KARTU PAKET UJIAN */}
-            <div className="bg-[#faf9fc] border border-[#e6e1eb] rounded-lg p-4 space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#24212b] flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#583682]" />
-                  <span>Paket</span>
-                  <span className="text-[#b63b48]">*</span>
-                </label>
-                <span className="text-[11px] text-[#595562]">
-                  {exams.length} Paket
-                </span>
-              </div>
-
+          <form id="create-session-form" onSubmit={handleSaveSession} className="space-y-4">
+            {/* 1. PAKET UJIAN */}
+            <div>
+              <label className="block text-xs font-bold text-[#24212b] mb-1">
+                Paket Ujian <span className="text-[#b63b48]">*</span>
+              </label>
               <div className="relative">
                 <select
                   value={selectedExamId}
@@ -929,7 +1408,7 @@ export const AdminSchedulesPage: React.FC = () => {
                       setEndsAt(addMinutesToWIBDateTime(startsAt, ex.duration_minutes));
                     }
                   }}
-                  className="w-full h-10 px-3 pr-8 bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-bold text-[#24212b] appearance-none outline-none transition cursor-pointer"
+                  className="w-full h-10 px-3 pr-8 bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-semibold text-[#24212b] appearance-none outline-none transition cursor-pointer"
                   required
                 >
                   {exams.map((ex) => (
@@ -939,63 +1418,27 @@ export const AdminSchedulesPage: React.FC = () => {
                   ))}
                 </select>
                 <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-gray-500">
-                  <Filter className="w-3.5 h-3.5 rotate-90" />
+                  <Filter className="w-3.5 h-3.5 rotate-90 text-[#706a7c]" />
                 </div>
               </div>
-
-              {/* Ringkasan Konfigurasi Paket Ujian Terpilih */}
               {selectedExam && (
-                <div className="p-3 bg-white rounded-[6px] border border-[#e6e1eb] space-y-2.5 shadow-xs">
-                  <div className="flex items-center justify-between text-xs flex-wrap gap-2 border-b border-[#f0ebf5] pb-2">
-                    <div className="flex items-center gap-1.5 font-bold text-[#583682]">
-                      <Sparkles className="w-4 h-4 text-[#583682]" />
-                      <span>{selectedExam.title}</span>
-                      <span className="font-mono text-[11px] text-[#595562] bg-[#faf9fc] px-1.5 py-0.5 rounded border border-[#e6e1eb]">
-                        {selectedExam.code}
-                      </span>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#583682] bg-[#eae2f5] px-2 py-0.5 rounded">
-                      <Calendar className="w-3 h-3 text-[#583682]" /> {selectedExam.year || '2026'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                    <div className="p-2 rounded bg-[#faf9fc] border border-[#e6e1eb]/80">
-                      <span className="text-[10px] text-[#595562] block mb-0.5 font-medium">Durasi</span>
-                      <strong className="text-[#583682] flex items-center justify-center gap-1">
-                        <Clock className="w-3 h-3" />
-                        {selectedExam.duration_minutes || 90} Menit
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded bg-[#faf9fc] border border-[#e6e1eb]/80">
-                      <span className="text-[10px] text-[#595562] block mb-0.5 font-medium">Soal</span>
-                      <strong className="text-[#24212b]">
-                        {Number(selectedExam.total_rules_count) || selectedExam.question_count || 100} Butir
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded bg-[#faf9fc] border border-[#e6e1eb]/80">
-                      <span className="text-[10px] text-[#595562] block mb-0.5 font-medium">Ambang</span>
-                      <strong className="text-[#287a58]">
-                        {selectedExam.passing_score} / 100
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded bg-[#faf9fc] border border-[#e6e1eb]/80">
-                      <span className="text-[10px] text-[#595562] block mb-0.5 font-medium">Distribusi</span>
-                      <strong className="text-[#24212b]">
-                        Acak Subtes
-                      </strong>
-                    </div>
-                  </div>
-                </div>
+                <p className="text-[11px] text-[#706a7c] mt-1.5 flex items-center gap-1.5 font-medium">
+                  <Clock className="w-3.5 h-3.5 text-[#583682]" />
+                  <span>{selectedExam.duration_minutes || 90} Menit</span>
+                  <span>•</span>
+                  <span>{Number(selectedExam.total_rules_count) || selectedExam.question_count || 100} Soal</span>
+                  <span>•</span>
+                  <span className="text-[#287a58] font-semibold">Tahun {selectedExam.year || '2026'}</span>
+                </p>
               )}
             </div>
 
             {/* 2. IDENTITAS & KAPASITAS SESI */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-              <div className="sm:col-span-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-[#24212b]">
-                    Kode <span className="text-[#b63b48]">*</span>
+                    Kode Sesi <span className="text-[#b63b48]">*</span>
                   </label>
                   <button
                     type="button"
@@ -1011,31 +1454,17 @@ export const AdminSchedulesPage: React.FC = () => {
                   required
                   value={sessionCode}
                   onChange={(e) => setSessionCode(e.target.value.toUpperCase())}
-                  placeholder="SES-XXXX"
-                  className="w-full h-10 px-3 bg-white border border-[#e6e1eb] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-mono font-bold text-[#583682] uppercase outline-none"
+                  placeholder="Kode"
+                  className="w-full h-10 px-3 bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-mono font-bold text-[#583682] uppercase outline-none"
                 />
               </div>
 
-              <div className="sm:col-span-5">
-                <label className="block text-xs font-bold text-[#24212b] mb-1">
-                  Nama <span className="text-[#b63b48]">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={sessionName}
-                  onChange={(e) => setSessionName(e.target.value)}
-                  placeholder="Sesi 1"
-                  className="w-full h-10 px-3 bg-white border border-[#e6e1eb] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs text-[#24212b] outline-none"
-                />
-              </div>
-
-              <div className="sm:col-span-3">
+              <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-bold text-[#24212b]">
                     Kapasitas <span className="text-[#b63b48]">*</span>
                   </label>
-                  <span className="text-[10px] text-[#583682] font-semibold">Maks. 27</span>
+                  <span className="text-[10px] text-[#706a7c]">Maks. 27</span>
                 </div>
                 <input
                   type="number"
@@ -1044,8 +1473,8 @@ export const AdminSchedulesPage: React.FC = () => {
                   max={27}
                   value={sessionCapacity}
                   onChange={(e) => setSessionCapacity(e.target.value)}
-                  placeholder="27"
-                  className="w-full h-10 px-3 bg-white border border-[#e6e1eb] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-bold text-[#24212b] outline-none"
+                  placeholder="Kapasitas"
+                  className="w-full h-10 min-h-0 px-3 bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-semibold text-[#24212b] outline-none"
                 />
               </div>
             </div>
@@ -1073,22 +1502,21 @@ export const AdminSchedulesPage: React.FC = () => {
         maxWidth="3xl"
         footer={
           <div className="flex items-center justify-between gap-2 w-full">
-            <Button
+            <button
               type="button"
-              variant="secondary"
               onClick={handlePreviewEnrollment}
-              isLoading={previewingEnroll}
-              className="text-xs min-h-[34px] px-3"
+              disabled={previewingEnroll}
+              className="text-xs text-[#706a7c] hover:text-[#583682] font-semibold px-2 py-1.5 rounded transition cursor-pointer"
             >
-              Cek Bentrok Jadwal
-            </Button>
+              {previewingEnroll ? 'Memeriksa...' : 'Cek Bentrok Jadwal'}
+            </button>
 
             <div className="flex items-center gap-2">
               <Button
                 type="button"
                 variant="ghost"
                 onClick={() => setEnrollModalOpen(false)}
-                className="text-xs min-h-[34px] px-3"
+                className="text-xs min-h-[34px] px-3.5"
               >
                 Batal
               </Button>
@@ -1098,6 +1526,10 @@ export const AdminSchedulesPage: React.FC = () => {
                 variant="primary"
                 onClick={handleCommitEnrollment}
                 isLoading={enrolling}
+                disabled={
+                  (enrollMode === 'candidate_list' && selectedIdentifiers.length === 0) ||
+                  (enrollMode === 'manual_input' && !identifiersText.trim())
+                }
                 className="text-xs min-h-[34px] px-4 font-bold"
               >
                 Simpan Peserta (
@@ -1110,48 +1542,50 @@ export const AdminSchedulesPage: React.FC = () => {
           </div>
         }
       >
-        <div className="space-y-4">
-          {/* Sesi & Kuota Header Metric */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-[#faf9fc] rounded border border-[#e6e1eb] text-xs">
-            <div>
-              <div className="text-[11px] text-[#595562]">Kapasitas:</div>
-              <div className="font-bold text-[#24212b]">
-                {candidateData?.session?.capacity ?? (activeSessionForEnroll?.capacity || 27)} PC
+        <div className="space-y-3.5">
+          {/* Ringkasan Kuota Sesi (Minimalis & Ringkas) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#fcfbfe] border border-[#f0ebf5] rounded-[8px] text-xs">
+            <div className="flex items-center gap-3 sm:gap-4 text-[#706a7c]">
+              <div>
+                <span className="text-[#8a7f96]">Kapasitas: </span>
+                <strong className="text-[#24212b]">
+                  {candidateData?.session?.capacity ?? (activeSessionForEnroll?.capacity || 27)} PC
+                </strong>
+              </div>
+              <span className="text-[#d8cde6]">•</span>
+              <div>
+                <span className="text-[#8a7f96]">Terdaftar: </span>
+                <strong className="text-[#583682]">
+                  {candidateData?.session?.current_enrolled ?? (activeSessionForEnroll?.enrolled_count || 0)}
+                </strong>
+              </div>
+              <span className="text-[#d8cde6]">•</span>
+              <div>
+                <span className="text-[#8a7f96]">Sisa Kuota: </span>
+                <strong
+                  className={
+                    (candidateData?.session?.remaining_slots ?? 27) > 0 ? 'text-[#287a58]' : 'text-[#b63b48]'
+                  }
+                >
+                  {candidateData?.session?.remaining_slots ?? 27} Kursi
+                </strong>
               </div>
             </div>
-            <div>
-              <div className="text-[11px] text-[#595562]">Terdaftar:</div>
-              <div className="font-bold text-[#583682]">
-                {candidateData?.session?.current_enrolled ?? (activeSessionForEnroll?.enrolled_count || 0)} Orang
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#595562]">Sisa Kuota:</div>
-              <div
-                className={`font-bold ${
-                  (candidateData?.session?.remaining_slots ?? 27) > 0 ? 'text-[#287a58]' : 'text-[#b63b48]'
-                }`}
-              >
-                {candidateData?.session?.remaining_slots ?? 27} Kursi
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#595562]">Belum Terjadwal:</div>
-              <div className="font-bold text-[#24212b]">
-                {candidateData?.stats.available_count ?? 0} Peserta
-              </div>
+            <div className="text-[#706a7c]">
+              <span className="text-[#8a7f96]">Belum Terjadwal: </span>
+              <strong className="text-[#583682]">{candidateData?.stats.available_count ?? 0} Peserta</strong>
             </div>
           </div>
 
           {/* Mode Switcher Tabs */}
-          <div className="flex border-b border-[#e6e1eb] gap-2">
+          <div className="flex border-b border-[#eee8f4] gap-6 text-xs">
             <button
               type="button"
               onClick={() => setEnrollMode('candidate_list')}
-              className={`pb-2 px-3 text-xs font-bold transition flex items-center gap-1.5 border-b-2 ${
+              className={`pb-2 font-bold transition flex items-center gap-1.5 border-b-2 -mb-[1px] cursor-pointer ${
                 enrollMode === 'candidate_list'
                   ? 'border-[#583682] text-[#583682]'
-                  : 'border-transparent text-[#595562] hover:text-[#24212b]'
+                  : 'border-transparent text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               <Users className="w-3.5 h-3.5" />
@@ -1160,10 +1594,10 @@ export const AdminSchedulesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setEnrollMode('manual_input')}
-              className={`pb-2 px-3 text-xs font-bold transition flex items-center gap-1.5 border-b-2 ${
+              className={`pb-2 font-bold transition flex items-center gap-1.5 border-b-2 -mb-[1px] cursor-pointer ${
                 enrollMode === 'manual_input'
                   ? 'border-[#583682] text-[#583682]'
-                  : 'border-transparent text-[#595562] hover:text-[#24212b]'
+                  : 'border-transparent text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               <Edit2 className="w-3.5 h-3.5" />
@@ -1175,80 +1609,96 @@ export const AdminSchedulesPage: React.FC = () => {
           {enrollMode === 'candidate_list' && (
             <div className="space-y-3">
               {/* Toolbar: Auto-Select + Search + Filter */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2">
-                  <Button
+                  <button
                     type="button"
-                    variant="primary"
                     onClick={handleAutoSelectCandidates}
                     disabled={
                       (candidateData?.session?.remaining_slots ?? 0) <= 0 ||
                       (candidateData?.stats.available_count || 0) === 0
                     }
-                    className="text-xs min-h-[32px] px-3 bg-[#583682] hover:bg-[#432963]"
-                    leftIcon={<Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                    className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-white bg-[#583682] hover:bg-[#432963] disabled:opacity-50 disabled:cursor-not-allowed rounded-[6px] transition shadow-xs cursor-pointer"
                   >
-                    Pilih Otomatis (
-                    {Math.min(
-                      candidateData?.session?.remaining_slots ?? 27,
-                      candidateData?.stats.available_count || 0
-                    )}{' '}
-                    Peserta)
-                  </Button>
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>
+                      Pilih Otomatis (
+                      {Math.min(
+                        candidateData?.session?.remaining_slots ?? 27,
+                        candidateData?.stats.available_count || 0
+                      )}
+                      )
+                    </span>
+                  </button>
 
                   {selectedIdentifiers.length > 0 && (
-                    <Button
+                    <button
                       type="button"
-                      variant="ghost"
                       onClick={handleClearSelectedCandidates}
-                      className="text-xs min-h-[32px] px-2 text-[#b63b48] hover:bg-[#feecee]"
+                      className="inline-flex items-center h-8 px-2.5 text-xs font-semibold text-[#b63b48] hover:bg-[#feecee] rounded-[6px] transition cursor-pointer"
                     >
-                      Batal Pilih ({selectedIdentifiers.length})
-                    </Button>
+                      Batal ({selectedIdentifiers.length})
+                    </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => activeSessionForEnroll && fetchCandidatesForSession(activeSessionForEnroll.id)}
                     disabled={loadingCandidates}
-                    className="p-1.5 text-gray-500 hover:text-[#583682] hover:bg-[#faf9fc] rounded border border-[#e6e1eb]"
-                    title="Muat ulang daftar peserta"
+                    className="inline-flex items-center justify-center w-8 h-8 text-[#706a7c] hover:text-[#583682] hover:bg-[#f6f2fa] rounded-[6px] border border-[#e6e1eb] transition cursor-pointer"
+                    title="Muat ulang daftar"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingCandidates ? 'animate-spin' : ''}`} />
                   </button>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <div className="w-52">
-                    <Input
-                      placeholder="Cari peserta"
+                  <div className="relative w-44 sm:w-52">
+                    <input
+                      type="text"
+                      placeholder="Cari nama / NIM..."
                       value={candidateSearch}
                       onChange={(e) => setCandidateSearch(e.target.value)}
-                      className="text-xs h-8"
+                      className="w-full h-8 pl-8 pr-3 text-xs bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-[#24212b] placeholder-[#8a7f96] outline-none transition"
                     />
+                    <Search className="w-3.5 h-3.5 text-[#8a7f96] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   </div>
 
                   <select
                     value={candidateFilter}
                     onChange={(e: any) => setCandidateFilter(e.target.value)}
-                    className="h-8 px-2 text-xs bg-white border border-[#e6e1eb] rounded text-[#24212b]"
+                    className="h-8 px-2.5 text-xs bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-[#24212b] outline-none transition cursor-pointer"
                   >
                     <option value="available">
                       Belum Terjadwal ({candidateData?.stats.available_count ?? 0})
                     </option>
                     <option value="all">
-                      Semua Peserta ({candidateData?.stats.total_students ?? 0})
+                      Semua ({candidateData?.stats.total_students ?? 0})
                     </option>
                     <option value="other_session">
                       Sesi Lain ({candidateData?.stats.enrolled_other_session ?? 0})
                     </option>
                   </select>
+
+                  <select
+                    value={candidateCohortFilter}
+                    onChange={(e) => setCandidateCohortFilter(e.target.value)}
+                    className="h-8 px-2 text-xs bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-[#24212b] outline-none transition cursor-pointer"
+                    title="Filter Angkatan Mahasiswa (4 Digit Pertama NIM)"
+                  >
+                    <option value="all">Semua Angkatan</option>
+                    {candidateAvailableCohorts.map((yr) => (
+                      <option key={yr} value={yr}>
+                        Angkatan {yr}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
-              {/* Candidates Table */}
-              <div className="border border-[#e6e1eb] rounded overflow-hidden">
-                <div className="max-h-64 overflow-y-auto no-scrollbar">
+              {/* Candidates Table (Minimalist & Clean) */}
+              <div className="border border-[#e6e1eb] rounded-[8px] overflow-hidden">
+                <div className="max-h-72 overflow-y-auto no-scrollbar">
                   {loadingCandidates ? (
                     <div className="p-4 space-y-2">
                       <Skeleton className="h-7 w-full" />
@@ -1256,22 +1706,28 @@ export const AdminSchedulesPage: React.FC = () => {
                       <Skeleton className="h-7 w-full" />
                     </div>
                   ) : filteredCandidates.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-[#595562]">
+                    <div className="p-6 text-center text-xs text-[#706a7c]">
                       {candidateSearch ? 'Tidak ada peserta yang cocok dengan pencarian.' : 'Tidak ada peserta pada filter ini.'}
                     </div>
                   ) : (
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] font-bold sticky top-0 z-10">
+                      <thead className="bg-[#fcfbfe] border-b border-[#e6e1eb] text-[#706a7c] font-bold sticky top-0 z-10">
                         <tr>
-                          <th className="p-2.5 w-10 text-center">Pilih</th>
-                          <th className="p-2.5 w-24">Kategori</th>
-                          <th className="p-2.5">NIM / No. Peserta</th>
-                          <th className="p-2.5">Nama & Email</th>
-                          <th className="p-2.5">Institusi</th>
-                          <th className="p-2.5">Status</th>
+                          <th className="p-2.5 w-10 text-center">
+                            <input
+                              type="checkbox"
+                              checked={areAllVisibleSelected}
+                              onChange={handleToggleSelectAllVisible}
+                              title="Pilih semua yang tampil"
+                              className="w-4 h-4 rounded text-[#583682] border-[#cfc9d6] focus:ring-[#583682] cursor-pointer"
+                            />
+                          </th>
+                          <th className="p-2.5 w-28">NIM</th>
+                          <th className="p-2.5">Nama & Institusi</th>
+                          <th className="p-2.5 w-28 text-right pr-4">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#e6e1eb]">
+                      <tbody className="divide-y divide-[#eee8f4]">
                         {filteredCandidates.map((cand) => {
                           const isSelected = selectedIdentifiers.includes(cand.identifier);
                           const remainingSlots = candidateData?.session?.remaining_slots ?? 27;
@@ -1291,7 +1747,7 @@ export const AdminSchedulesPage: React.FC = () => {
                                   ? 'bg-[#f7f2fc] hover:bg-[#efe6f8]'
                                   : cand.status === 'available'
                                   ? 'hover:bg-[#faf9fc] cursor-pointer'
-                                  : 'opacity-60 bg-gray-50/50 cursor-not-allowed'
+                                  : 'opacity-55 bg-gray-50/50 cursor-not-allowed'
                               }`}
                             >
                               <td className="p-2.5 w-10 text-center" onClick={(e) => e.stopPropagation()}>
@@ -1300,49 +1756,49 @@ export const AdminSchedulesPage: React.FC = () => {
                                   checked={isSelected}
                                   disabled={isSelectionDisabled}
                                   onChange={() => toggleSelectCandidate(cand.identifier)}
-                                  className="w-4 h-4 rounded text-[#583682] border-gray-300 focus:ring-[#583682]"
+                                  className="w-4 h-4 rounded text-[#583682] border-[#cfc9d6] focus:ring-[#583682] cursor-pointer disabled:cursor-not-allowed"
                                 />
                               </td>
-                              <td className="p-2.5">
-                                {cand.role === 'umum' ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                              <td className="p-2.5 font-mono text-xs font-semibold text-[#24212b]">
+                                <span>{cand.identifier}</span>
+                                {cand.role === 'umum' && (
+                                  <span className="ml-1.5 inline-block text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-50 text-amber-700 border border-amber-200">
                                     UMUM
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                                    MAHASISWA
                                   </span>
                                 )}
                               </td>
-                              <td className="p-2.5 font-mono font-bold text-[#583682]">{cand.identifier}</td>
                               <td className="p-2.5">
-                                <div className="font-semibold text-[#24212b]">{cand.full_name}</div>
-                                <div className="text-[10px] text-[#595562]">{cand.email}</div>
+                                <div className="font-semibold text-xs text-[#24212b]">{cand.full_name}</div>
+                                <div className="text-[11px] text-[#706a7c] flex items-center gap-1.5">
+                                  <span>{cand.institution || 'FIA UB'}</span>
+                                  {cand.email && (
+                                    <>
+                                      <span className="text-[#d8cde6]">•</span>
+                                      <span className="text-[#8a7f96] truncate max-w-[220px]">{cand.email}</span>
+                                    </>
+                                  )}
+                                </div>
                               </td>
-                              <td className="p-2.5 text-[#595562] text-[11px]">{cand.institution || '-'}</td>
-                              <td className="p-2.5">
+                              <td className="p-2.5 text-right pr-4">
                                 {cand.status === 'available' ? (
-                                  <Badge variant="success">Siap Didaftarkan</Badge>
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    Siap
+                                  </span>
                                 ) : cand.status === 'already_enrolled' ? (
-                                  <Badge variant="purple">Sudah di Sesi Ini</Badge>
+                                  <span className="text-xs text-[#583682] font-semibold">Di Sesi Ini</span>
                                 ) : cand.status === 'enrolled_other_session' ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                                  <span className="text-[11px] text-blue-600 font-medium truncate max-w-[110px] inline-block">
                                     {cand.other_session_name || 'Sesi Lain'}
                                   </span>
                                 ) : cand.status === 'schedule_overlap' ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-rose-50 text-rose-700 border border-rose-200">
-                                    Bentrok Jadwal
-                                  </span>
+                                  <span className="text-xs text-rose-600 font-semibold">Bentrok</span>
                                 ) : cand.status === 'already_passed' ? (
-                                  <Badge variant="neutral">Sudah Lulus</Badge>
-                                ) : cand.status === 'quota_exceeded' ? (
-                                  <Badge variant="neutral">Kuota Habis</Badge>
+                                  <span className="text-xs text-slate-500 font-medium">Lulus</span>
                                 ) : cand.status === 'suspended' ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-red-50 text-red-700 border border-red-200">
-                                    Nonaktif
-                                  </span>
+                                  <span className="text-xs text-red-600 font-medium">Nonaktif</span>
                                 ) : (
-                                  <Badge variant="neutral">{cand.status}</Badge>
+                                  <span className="text-xs text-[#706a7c]">{cand.status}</span>
                                 )}
                               </td>
                             </tr>
@@ -1355,10 +1811,10 @@ export const AdminSchedulesPage: React.FC = () => {
               </div>
 
               {/* Table Live Counter & Status */}
-              <div className="flex items-center justify-between text-xs pt-1">
-                <div className="font-bold text-[#24212b]">
+              <div className="flex items-center justify-between text-xs pt-0.5 px-0.5">
+                <div className="text-[#706a7c]">
                   Terpilih:{' '}
-                  <span
+                  <strong
                     className={
                       selectedIdentifiers.length >= (candidateData?.session?.remaining_slots ?? 27)
                         ? 'text-[#b63b48]'
@@ -1366,13 +1822,13 @@ export const AdminSchedulesPage: React.FC = () => {
                     }
                   >
                     {selectedIdentifiers.length}
-                  </span>{' '}
+                  </strong>{' '}
                   / {candidateData?.session?.remaining_slots ?? 27} Sisa Kuota{' '}
-                  <span className="text-[#595562] font-normal">(Maks. 27 PC)</span>
+                  <span className="text-[#8a7f96]">(Maks. {candidateData?.session?.capacity ?? 27} PC)</span>
                 </div>
 
                 {selectedIdentifiers.length >= (candidateData?.session?.remaining_slots ?? 27) && (
-                  <span className="text-[11px] text-[#b63b48] font-semibold">
+                  <span className="text-[11px] text-[#b63b48] font-bold">
                     ✓ Kuota sesi penuh
                   </span>
                 )}
@@ -1391,7 +1847,7 @@ export const AdminSchedulesPage: React.FC = () => {
                   rows={4}
                   value={identifiersText}
                   onChange={(e) => setIdentifiersText(e.target.value)}
-                  placeholder="20261001&#10;UMUM-100234&#10;20261003"
+                  placeholder="NIM"
                   className="w-full p-3 font-mono text-xs bg-white border border-[#e6e1eb] rounded outline-none focus:border-[#583682]"
                 />
               </div>
@@ -1497,20 +1953,33 @@ export const AdminSchedulesPage: React.FC = () => {
         onClose={() => setViewEnrollmentsModalOpen(false)}
         title={`Daftar Peserta: ${activeSessionForEnroll?.name}`}
         description="Peserta yang telah terdaftar dalam sesi ujian ini."
-        maxWidth="3xl"
+        maxWidth="4xl"
         footer={
-          <div className="flex items-center justify-between w-full">
+          <div className="flex items-center justify-between w-full flex-wrap gap-2">
             {activeSessionForEnroll && enrolledStudents.length > 0 ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => handleExportCredentialsPDF(activeSessionForEnroll)}
-                isLoading={downloadingPdfId === activeSessionForEnroll.id}
-                leftIcon={<Printer className="w-3.5 h-3.5 text-amber-600" />}
-                className="text-xs"
-              >
-                Cetak Kartu Login ({enrolledStudents.length} Peserta)
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => handleExportCredentialsPDF(activeSessionForEnroll)}
+                  isLoading={downloadingPdfId === activeSessionForEnroll.id}
+                  leftIcon={<Printer className="w-3.5 h-3.5 text-amber-600" />}
+                  className="text-xs"
+                >
+                  Cetak Kartu Login ({enrolledStudents.length} Peserta)
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleResendAllCredentials}
+                  isLoading={resendingAllEmails}
+                  leftIcon={<Mail className="w-3.5 h-3.5 text-blue-600" />}
+                  className="text-xs"
+                  title="Kirim ulang email berisi jadwal dan kredensial login ke seluruh peserta sesi ini"
+                >
+                  Kirim Ulang Email ({enrolledStudents.length} Peserta)
+                </Button>
+              </div>
             ) : <div />}
             <Button variant="ghost" onClick={() => setViewEnrollmentsModalOpen(false)} className="text-xs">
               Tutup
@@ -1536,7 +2005,20 @@ export const AdminSchedulesPage: React.FC = () => {
                     <th className="p-3">Kategori</th>
                     <th className="p-3">NIM / No. Peserta</th>
                     <th className="p-3">Nama</th>
-                    <th className="p-3">Email & Institusi</th>
+                    <th className="p-3">Email</th>
+                    <th className="p-3">
+                      <div className="flex items-center gap-1.5">
+                        <span>Kata Sandi</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowPasswordsInModal(!showPasswordsInModal)}
+                          className="text-gray-400 hover:text-gray-700"
+                          title={showPasswordsInModal ? 'Sembunyikan Sandi' : 'Tampilkan Sandi'}
+                        >
+                          {showPasswordsInModal ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </th>
                     <th className="p-3">Status Ujian</th>
                     <th className="p-3 text-right">Aksi</th>
                   </tr>
@@ -1544,7 +2026,10 @@ export const AdminSchedulesPage: React.FC = () => {
                 <tbody className="divide-y divide-[#e6e1eb]">
                   {enrolledStudents.map((st) => {
                     const enrollmentId = (st as any).enrollment_id || st.id;
-                    const canUnenroll = st.attempt_status !== 'submitted' && st.attempt_status !== 'auto_submitted' && activeSessionForEnroll?.status !== 'completed';
+                    const studentUserId = (st as any).student_id || st.id;
+                    const hasAttempt = Boolean(st.attempt_status);
+                    const canUnenroll = !hasAttempt && activeSessionForEnroll?.status !== 'completed' && activeSessionForEnroll?.status !== 'cancelled';
+                    const displayPass = st.initial_password || '123456';
 
                     return (
                       <tr key={enrollmentId} className="hover:bg-[#faf9fc]">
@@ -1568,24 +2053,60 @@ export const AdminSchedulesPage: React.FC = () => {
                           )}
                         </td>
                         <td className="p-3">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-gray-800 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
+                              {showPasswordsInModal ? displayPass : '••••••'}
+                            </span>
+                            {showPasswordsInModal && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(displayPass);
+                                  showToast(`Sandi ${st.identifier} berhasil disalin!`, 'info');
+                                }}
+                                className="text-gray-400 hover:text-[#583682]"
+                                title="Salin Kata Sandi"
+                              >
+                                <Copy className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                        <td className="p-3">
                           <Badge variant={st.attempt_status === 'submitted' ? 'success' : 'neutral'}>
                             {st.attempt_status || 'Belum Mengambil'}
                           </Badge>
                         </td>
                         <td className="p-3 text-right">
-                          {canUnenroll ? (
+                          <div className="flex items-center justify-end gap-1">
                             <button
                               type="button"
-                              onClick={() => handleUnenrollStudent(enrollmentId, st.full_name || st.identifier || 'Peserta')}
-                              disabled={unenrollingStudentId === enrollmentId}
-                              className="p-1 text-red-600 hover:bg-red-50 rounded transition"
-                              title="Keluarkan peserta"
+                              onClick={() => handleResendSingleCredential(studentUserId, st.full_name || st.identifier || 'Peserta')}
+                              disabled={resendingEmailId === studentUserId}
+                              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition"
+                              title={`Kirim ulang email kredensial ke ${st.email}`}
                             >
-                              <UserMinus className={`w-3.5 h-3.5 ${unenrollingStudentId === enrollmentId ? 'animate-spin' : ''}`} />
+                              <Mail className={`w-3.5 h-3.5 ${resendingEmailId === studentUserId ? 'animate-spin' : ''}`} />
                             </button>
-                          ) : (
-                            <span className="text-[10px] text-gray-400">Terkunci</span>
-                          )}
+                            {canUnenroll ? (
+                              <button
+                                type="button"
+                                onClick={() => handleUnenrollStudent(enrollmentId, st.full_name || st.identifier || 'Peserta')}
+                                disabled={unenrollingStudentId === enrollmentId}
+                                className="p-1 text-red-600 hover:bg-red-50 rounded transition"
+                                title="Keluarkan peserta"
+                              >
+                                <UserMinus className={`w-3.5 h-3.5 ${unenrollingStudentId === enrollmentId ? 'animate-spin' : ''}`} />
+                              </button>
+                            ) : (
+                              <span
+                                className="text-[10px] text-gray-400 font-medium cursor-not-allowed"
+                                title={hasAttempt ? 'Tidak dapat dikeluarkan karena sudah memiliki riwayat pengerjaan ujian' : 'Sesi telah selesai atau dibatalkan'}
+                              >
+                                Terkunci
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1603,7 +2124,7 @@ export const AdminSchedulesPage: React.FC = () => {
         onClose={() => setEditModalOpen(false)}
         title="Ubah Sesi"
         description="Perbarui data sesi dan waktu."
-        maxWidth="2xl"
+        maxWidth="lg"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">
             <Button type="button" variant="ghost" onClick={() => setEditModalOpen(false)} className="text-xs">
@@ -1615,7 +2136,7 @@ export const AdminSchedulesPage: React.FC = () => {
               variant="primary"
               isLoading={savingEditSession}
               leftIcon={<Edit2 className="w-4 h-4" />}
-              className="text-xs"
+              className="text-xs shadow-xs"
             >
               Simpan
             </Button>
@@ -1623,36 +2144,22 @@ export const AdminSchedulesPage: React.FC = () => {
         }
       >
         <form id="edit-session-form" onSubmit={handleUpdateSession} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-            <div className="sm:col-span-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
               <label className="block text-xs font-bold text-[#24212b] mb-1">
-                Kode
+                Kode Sesi
               </label>
-              <div className="font-mono text-xs px-3 py-2 bg-[#eae2f5] rounded-[6px] text-[#583682] font-bold">
+              <div className="w-full h-10 flex items-center font-mono text-xs px-3 bg-[#eae2f5] rounded-[6px] text-[#583682] font-bold">
                 {editingSession?.code}
               </div>
             </div>
 
-            <div className="sm:col-span-5">
-              <label className="block text-xs font-bold text-[#24212b] mb-1">
-                Nama <span className="text-[#b63b48]">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={editSessionName}
-                onChange={(e) => setEditSessionName(e.target.value)}
-                placeholder="Sesi 1"
-                className="w-full h-10 px-3 bg-white border border-[#e6e1eb] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs text-[#24212b] outline-none"
-              />
-            </div>
-
-            <div className="sm:col-span-3">
+            <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs font-bold text-[#24212b]">
                   Kapasitas <span className="text-[#b63b48]">*</span>
                 </label>
-                <span className="text-[10px] text-[#583682] font-semibold">Maks. 27</span>
+                <span className="text-[10px] text-[#706a7c]">Maks. 27</span>
               </div>
               <input
                 type="number"
@@ -1661,27 +2168,20 @@ export const AdminSchedulesPage: React.FC = () => {
                 max={27}
                 value={editSessionCapacity}
                 onChange={(e) => setEditSessionCapacity(e.target.value)}
-                placeholder="27"
-                className="w-full h-10 px-3 bg-white border border-[#e6e1eb] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-bold text-[#24212b] outline-none"
+                placeholder="Kapasitas"
+                className="w-full h-10 min-h-0 px-3 bg-white border border-[#cfc9d6] focus:border-[#583682] focus:ring-1 focus:ring-[#583682] rounded-[6px] text-xs font-semibold text-[#24212b] outline-none"
               />
             </div>
           </div>
 
-          {/* Paket Ujian Terpilih Info */}
+          {/* Paket Ujian Info */}
           {editingSession && (
-            <div className="p-3 bg-[#f8f6fc] rounded-[6px] border border-[#cfc2df] space-y-1 text-xs">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="font-bold text-[#583682] flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#583682]" />
-                  Paket: {editingSession.exam_title || exams.find((e) => e.id === editingSession.exam_id)?.title}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#583682] bg-white px-2 py-0.5 rounded border border-[#cfc2df]">
-                  <Calendar className="w-3.5 h-3.5 text-[#583682]" /> Tahun {editingSession.exam_year || exams.find((e) => e.id === editingSession.exam_id)?.year || '2026'}
-                </span>
-              </div>
-              <p className="text-[11px] text-[#595562]">
-                Soal diambil otomatis dari paket ujian terpilih sesuai komposisi subtes.
-              </p>
+            <div className="text-xs text-[#706a7c] flex items-center gap-1.5 font-medium">
+              <span className="font-semibold text-[#583682]">
+                {editingSession.exam_title || exams.find((e) => e.id === editingSession.exam_id)?.title}
+              </span>
+              <span>•</span>
+              <span>Tahun {editingSession.exam_year || exams.find((e) => e.id === editingSession.exam_id)?.year || '2026'}</span>
             </div>
           )}
 

@@ -7,6 +7,7 @@ import { CONSTANTS } from '../../config/constants.js';
 import { env } from '../../config/env.js';
 import { sanitizeStudentReview } from '../../lib/serializer.js';
 import { logAudit } from '../audit/audit.service.js';
+import { getUserServicesAccess } from '../auth/auth.service.js';
 
 const updateProfileSchema = z.object({
   phone: z.string().optional().nullable(),
@@ -63,6 +64,8 @@ export const meRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => 
         }
       : null;
 
+    const servicesAccess = await getUserServicesAccess(row.id, row.role);
+
     return reply.send({
       user: {
         id: row.id,
@@ -74,6 +77,7 @@ export const meRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => 
         profile: profileData,
         student_profile: profileData, // alias untuk konsistensi dengan login
         preferences: row.preferences || {},
+        services_access: servicesAccess,
       },
       profile: profileData, // sertakan di root agar data.profile terbaca
     });
@@ -220,7 +224,7 @@ export const meRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => 
         JOIN exam_sessions s ON s.id = se.session_id
         JOIN exams e ON e.id = s.exam_id
         LEFT JOIN attempts a ON a.enrollment_id = se.id AND a.status <> 'void'
-        LEFT JOIN results r ON r.attempt_id = a.id AND r.status = 'published'
+        LEFT JOIN results r ON r.attempt_id = a.id AND (r.status = 'published' OR EXISTS (SELECT 1 FROM certificates c WHERE c.result_id = r.id AND c.status = 'valid'))
         WHERE se.student_id = $1 AND s.status <> 'cancelled'
         ORDER BY s.starts_at ASC;
       `;
@@ -249,7 +253,7 @@ export const meRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => 
         JOIN exam_sessions s ON s.id = se.session_id
         JOIN exams e ON e.id = s.exam_id
         LEFT JOIN certificates c ON c.result_id = r.id AND c.status = 'valid'
-        WHERE se.student_id = $1 AND r.status IN ('published', 'pending_publication')
+        WHERE se.student_id = $1 AND r.status = 'published'
         ORDER BY COALESCE(r.published_at, r.graded_at) DESC;
       `;
 
@@ -280,7 +284,7 @@ export const meRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => 
         JOIN exam_sessions s ON s.id = se.session_id
         JOIN exams e ON e.id = s.exam_id
         LEFT JOIN certificates c ON c.result_id = r.id AND c.status = 'valid'
-        WHERE r.id = $1 AND r.status IN ('published', 'pending_publication');
+        WHERE r.id = $1 AND r.status = 'published';
       `;
 
       const { rows } = await pool.query(query, [id]);

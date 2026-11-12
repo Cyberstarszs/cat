@@ -179,7 +179,7 @@ model exam_sessions {
   created_by          String                @db.Uuid
   created_at          DateTime              @default(now()) @db.Timestamptz(6)
   updated_at          DateTime              @default(now()) @db.Timestamptz(6)
-  question_year       Int?
+  question_year       String?               @db.VarChar(50)
   users               users                 @relation(fields: [created_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   exams               exams                 @relation(fields: [exam_id], references: [id], onUpdate: NoAction)
   session_enrollments session_enrollments[]
@@ -202,7 +202,7 @@ model exams {
   max_attempts_per_student Int                   @default(3) @db.SmallInt
   allow_review             Boolean               @default(false)
   status                   publish_state         @default(draft)
-  year                     Int                   @default(dbgenerated("EXTRACT(year FROM CURRENT_DATE)"))
+  year                     String                @default(dbgenerated("TO_CHAR(CURRENT_DATE, 'YYYY')")) @db.VarChar(50)
   created_by               String                @db.Uuid
   created_at               DateTime              @default(now()) @db.Timestamptz(6)
   updated_at               DateTime              @default(now()) @db.Timestamptz(6)
@@ -298,7 +298,7 @@ model questions {
   created_by                                                        String              @db.Uuid
   created_at                                                        DateTime            @default(now()) @db.Timestamptz(6)
   deleted_at                                                        DateTime?           @db.Timestamptz(6)
-  year                                                              Int                 @default(dbgenerated("EXTRACT(year FROM CURRENT_DATE)"))
+  year                                                              String              @default(dbgenerated("TO_CHAR(CURRENT_DATE, 'YYYY')")) @db.VarChar(50)
   question_versions_question_versions_question_idToquestions        question_versions[] @relation("question_versions_question_idToquestions")
   question_versions_questions_current_version_idToquestion_versions question_versions?  @relation("questions_current_version_idToquestion_versions", fields: [current_version_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_questions_current_version")
   question_categories                                               question_categories @relation(fields: [category_id], references: [id], onUpdate: NoAction)

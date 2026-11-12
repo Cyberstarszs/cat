@@ -1,13 +1,13 @@
 ================================================================================
 SPESIFIKASI KEBUTUHAN PERANGKAT LUNAK (SRS)
-CAT GOVERNANCE - Sistem Uji Kompetensi Umum Fakultas Ilmu Administrasi (FIA)
+LOGIC: Leadership, Governance, Innovation, & Connectifity - Sistem Uji Kompetensi Umum Fakultas Ilmu Administrasi (FIA)
 ================================================================================
 
 Versi dokumen   : 1.1 (revisi uji kompetensi umum)
 Tanggal         : 14 Oktober 2026
 Status          : DRAF. Menyesuaikan lingkup uji kompetensi umum terbuka.
 Bahasa          : Indonesia
-Dokumen terkait : (a) Rancangan Data CAT GOVERNANCE: CRUD, CDM, PDM (23 tabel,
+Dokumen terkait : (a) Rancangan Data LOGIC: Leadership, Governance, Innovation, & Connectifity: CRUD, CDM, PDM (23 tabel,
                       keputusan D-01..D-13, invarian INV-01..INV-22)
                   (b) Ringkasan audit awal prototipe Figma Make
 
@@ -48,7 +48,7 @@ DAFTAR ISI
 
 1.1 Tujuan Dokumen
 ------------------
-Dokumen ini menetapkan apa yang HARUS dilakukan sistem CAT GOVERNANCE, dengan
+Dokumen ini menetapkan apa yang HARUS dilakukan sistem LOGIC: Leadership, Governance, Innovation, & Connectifity, dengan
 cukup tepat agar (a) tim pembangun dapat membangun tanpa menebak, (b) pemilik
 sistem dapat memeriksa apakah hasilnya sesuai, dan (c) penguji dapat menurunkan
 kasus uji. Pembaca utama: pengelola ujian (Fakultas Ilmu Administrasi / FIA),
@@ -56,7 +56,7 @@ pengembang backend dan frontend, penguji, dan admin sistem.
 
 1.2 Lingkup Produk
 ------------------
-CAT GOVERNANCE adalah aplikasi web untuk menyelenggarakan uji kompetensi umum
+LOGIC: Leadership, Governance, Innovation, & Connectifity adalah aplikasi web untuk menyelenggarakan uji kompetensi umum
 berbasis komputer di lingkungan Fakultas Ilmu Administrasi (FIA) / Administrasi
 Publik. Ujian bersifat terbuka untuk mahasiswa internal FIA maupun peserta dari
 luar (siswa sekolah, mahasiswa universitas lain, atau peserta umum). Karena

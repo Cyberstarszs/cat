@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { resultService, sessionService, reportService } from '../../services';
 import { ExamResult, Appeal, ExamSession, ResultDetail } from '../../types';
 import { useToast } from '../../context/ToastContext';
@@ -11,6 +12,7 @@ import { Modal } from '../../components/ui/Modal';
 import { CardSkeleton } from '../../components/ui/Skeleton';
 import { ExamItemAnalysisTab } from '../../components/results/ExamItemAnalysisTab';
 import { EmptyState, ErrorAlert } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import {
   Award,
   CheckCircle2,
@@ -29,7 +31,27 @@ import {
 
 export const AdminResultsPage: React.FC = () => {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<'results' | 'appeals' | 'item_analysis'>('results');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState<'results' | 'appeals' | 'item_analysis'>(
+    tabParam === 'appeals' ? 'appeals' : tabParam === 'item_analysis' ? 'item_analysis' : 'results'
+  );
+
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'appeals') setActiveTab('appeals');
+    else if (t === 'item_analysis') setActiveTab('item_analysis');
+    else setActiveTab('results');
+  }, [searchParams]);
+
+  const handleTabChange = (tab: 'results' | 'appeals' | 'item_analysis') => {
+    setActiveTab(tab);
+    if (tab === 'results') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab });
+    }
+  };
 
   const [results, setResults] = useState<ExamResult[]>([]);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
@@ -38,6 +60,12 @@ export const AdminResultsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+
+  // Pagination states
+  const [resultsPage, setResultsPage] = useState(1);
+  const [resultsPageSize, setResultsPageSize] = useState(10);
+  const [appealsPage, setAppealsPage] = useState(1);
+  const [appealsPageSize, setAppealsPageSize] = useState(10);
 
   // Sanggah Resolution Modal
   const [resolveModalOpen, setResolveModalOpen] = useState(false);
@@ -57,8 +85,12 @@ export const AdminResultsPage: React.FC = () => {
     setError(null);
     try {
       const [resData, appData, sessData] = await Promise.all([
-        resultService.getResults({ session_id: selectedSessionFilter || undefined }),
-        resultService.getAppeals(),
+        resultService.getResults({
+          session_id: selectedSessionFilter || undefined,
+          search: search.trim() || undefined,
+          limit: 500,
+        }),
+        resultService.getAppeals({ limit: 500 }),
         sessionService.getSessions(),
       ]);
       setResults(resData);
@@ -72,8 +104,18 @@ export const AdminResultsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    setResultsPage(1);
     fetchData();
   }, [selectedSessionFilter]);
+
+  // Debounced server-side query when searching
+  useEffect(() => {
+    setResultsPage(1);
+    const t = setTimeout(() => {
+      fetchData();
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const openResolveAppealModal = (appeal: Appeal) => {
     setActiveAppeal(appeal);
@@ -173,59 +215,70 @@ export const AdminResultsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
         <div>
-          <div className="eyebrow mb-1">HASIL & SANGGAHAN</div>
-          <h1 className="font-display font-bold text-2xl text-[#24212b]">
-            Hasil Ujian & Sanggahan
+          <h1 className="font-display font-bold text-xl sm:text-2xl text-[#24212b]">
+            Evaluasi & Nilai Ujian
           </h1>
-          <p className="text-xs text-[#595562] mt-0.5">
-            Pantau pencapaian nilai peserta berdasarkan ambang batas kelulusan dan tindak lanjuti sanggahan.
+          <p className="text-xs text-[#706a7c] mt-0.5">
+            Pusat evaluasi hasil ujian, analisis butir soal, dan tindak lanjut sanggahan.
           </p>
         </div>
       </div>
 
       {error && <ErrorAlert message={error} onRetry={fetchData} />}
 
-      {/* Tabs Switcher */}
-      <div className="flex items-center gap-3 border-b border-[#e6e1eb]">
+      {/* Tab Navigasi Minimalis: Hasil Ujian vs Analisis Butir Soal vs Sanggahan */}
+      <div className="flex items-center gap-1 p-1 bg-[#f4effa] rounded-lg w-fit border border-[#e6e1eb]">
         <button
-          onClick={() => setActiveTab('results')}
-          className={`pb-3 text-xs font-bold uppercase tracking-wider transition border-b-2 ${
+          type="button"
+          onClick={() => handleTabChange('results')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
             activeTab === 'results'
-              ? 'border-[#583682] text-[#583682]'
-              : 'border-transparent text-[#595562] hover:text-[#583682]'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
           }`}
         >
-          Hasil Penilaian ({results.length})
+          <Award className="w-3.5 h-3.5" />
+          <span>Hasil & Nilai Peserta</span>
+          <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#eae2f5] text-[#583682] font-semibold">
+            {results.length}
+          </span>
         </button>
 
         <button
-          onClick={() => setActiveTab('appeals')}
-          className={`pb-3 text-xs font-bold uppercase tracking-wider transition border-b-2 flex items-center gap-2 ${
-            activeTab === 'appeals'
-              ? 'border-[#583682] text-[#583682]'
-              : 'border-transparent text-[#595562] hover:text-[#583682]'
+          type="button"
+          onClick={() => handleTabChange('item_analysis')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'item_analysis'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
           }`}
         >
-          <span>Sanggahan Peserta ({appeals.length})</span>
-          {pendingAppealsCount > 0 && (
-            <span className="bg-[#b63b48] text-white px-1.5 py-0.2 rounded-full text-[10px]">
+          <BarChart3 className="w-3.5 h-3.5" />
+          <span>Analisis Butir Soal</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleTabChange('appeals')}
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
+            activeTab === 'appeals'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
+          }`}
+        >
+          <HelpCircle className="w-3.5 h-3.5" />
+          <span>Sanggahan Nilai</span>
+          {pendingAppealsCount > 0 ? (
+            <span className="px-1.5 py-0.2 rounded text-[10px] bg-red-100 text-red-700 font-bold">
               {pendingAppealsCount}
             </span>
+          ) : (
+            <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#eae2f5] text-[#583682] font-semibold">
+              {appeals.length}
+            </span>
           )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('item_analysis')}
-          className={`pb-3 text-xs font-bold uppercase tracking-wider transition border-b-2 flex items-center gap-1.5 ${
-            activeTab === 'item_analysis'
-              ? 'border-[#583682] text-[#583682]'
-              : 'border-transparent text-[#595562] hover:text-[#583682]'
-          }`}
-        >
-          <BarChart3 className="w-4 h-4" />
-          <span>Analisis Butir Soal</span>
         </button>
       </div>
 
@@ -233,13 +286,14 @@ export const AdminResultsPage: React.FC = () => {
       {activeTab === 'results' && (
         <div className="space-y-4">
           {/* Filter Toolbar */}
-          <div className="flex flex-col sm:flex-row items-center gap-4">
+          <div className="flex flex-col sm:flex-row items-center gap-3">
             <div className="w-full sm:w-72">
               <Input
-                placeholder="Cari peserta"
+                placeholder="Cari nama atau NIM peserta..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                leftIcon={<Search className="w-4 h-4 text-gray-400" />}
+                leftIcon={<Search className="w-3.5 h-3.5 text-gray-400" />}
+                className="h-9 text-xs"
               />
             </div>
 
@@ -247,7 +301,7 @@ export const AdminResultsPage: React.FC = () => {
               <select
                 value={selectedSessionFilter}
                 onChange={(e) => setSelectedSessionFilter(e.target.value)}
-                className="w-full h-[46px] px-3.5 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none"
+                className="w-full h-9 px-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682] cursor-pointer"
               >
                 <option value="">Semua Sesi Ujian</option>
                 {sessions.map((s) => (
@@ -263,8 +317,8 @@ export const AdminResultsPage: React.FC = () => {
                 variant="secondary"
                 onClick={handleExportSessionCSV}
                 isLoading={exportingCSV}
-                leftIcon={<FileSpreadsheet className="w-4 h-4 text-[#287a58]" />}
-                className="text-xs h-[46px] shrink-0"
+                leftIcon={<FileSpreadsheet className="w-3.5 h-3.5 text-[#287a58]" />}
+                className="text-xs h-9 shrink-0 font-bold"
                 title="Ekspor CSV"
               >
                 Ekspor CSV
@@ -272,7 +326,7 @@ export const AdminResultsPage: React.FC = () => {
             )}
           </div>
 
-          <Card hasShadow className="overflow-hidden p-0">
+          <Card hasShadow className="overflow-hidden p-0 border border-[#e6e1eb]">
             {loading ? (
               <div className="p-6">
                 <CardSkeleton />
@@ -286,70 +340,87 @@ export const AdminResultsPage: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
-                    <tr>
-                      <th className="px-6 py-3.5">NIM / No. Peserta</th>
-                      <th className="px-6 py-3.5">Nama Peserta</th>
-                      <th className="px-6 py-3.5">Ujian / Sesi</th>
-                      <th className="px-6 py-3.5">Skor Akhir</th>
-                      <th className="px-6 py-3.5">Kelulusan</th>
-                      <th className="px-6 py-3.5 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#e6e1eb]">
-                    {filteredResults.map((r) => (
-                      <tr key={r.id} className="hover:bg-[#faf9fc]/80 transition">
-                        <td className="px-6 py-4 font-mono font-bold text-[#583682]">
-                          {r.identifier || '-'}
-                        </td>
-                        <td className="px-6 py-4 font-bold text-[#24212b]">
-                          {r.student_name || r.full_name || '-'}
-                        </td>
-                        <td className="px-6 py-4 text-[#595562]">
-                          <div>{r.exam_title}</div>
-                          <div className="text-[10px] text-gray-400">{r.session_name}</div>
-                        </td>
-                        <td className="px-6 py-4 font-extrabold text-sm text-[#24212b]">
-                          {r.score} <span className="text-[10px] font-normal text-gray-400">/ 100</span>
-                        </td>
-                        <td className="px-6 py-4">
-                          <Badge variant={r.passed ? 'success' : 'danger'}>
-                            {r.passed ? 'LULUS' : 'TIDAK LULUS'}
-                          </Badge>
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              onClick={() => handleViewDetail(r.id)}
-                              className="p-1.5 text-gray-500 hover:text-[#583682] hover:bg-[#eae2f5] rounded transition cursor-pointer"
-                              title="Lihat Transkrip"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-
-                            {r.passed && (r as any).certificate_id && (
-                              <button
-                                onClick={() =>
-                                  handleDownloadCert(
-                                    (r as any).certificate_id,
-                                    r.student_name || r.full_name || 'Peserta'
-                                  )
-                                }
-                                className="p-1.5 text-gray-500 hover:text-[#287a58] hover:bg-[#eaf4ef] rounded transition cursor-pointer"
-                                title="Unduh Sertifikat PDF"
-                              >
-                                <Download className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
+                      <tr>
+                        <th className="px-6 py-3.5">NIM / No. Peserta</th>
+                        <th className="px-6 py-3.5">Nama Peserta</th>
+                        <th className="px-6 py-3.5">Ujian / Sesi</th>
+                        <th className="px-6 py-3.5">Skor Akhir</th>
+                        <th className="px-6 py-3.5">Kelulusan</th>
+                        <th className="px-6 py-3.5 text-right">Aksi</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#e6e1eb]">
+                      {filteredResults
+                        .slice((resultsPage - 1) * resultsPageSize, resultsPage * resultsPageSize)
+                        .map((r) => (
+                        <tr key={r.id} className="hover:bg-[#faf9fc]/80 transition">
+                          <td className="px-6 py-4 font-mono font-bold text-[#583682]">
+                            {r.identifier || '-'}
+                          </td>
+                          <td className="px-6 py-4 font-bold text-[#24212b]">
+                            {r.student_name || r.full_name || '-'}
+                          </td>
+                          <td className="px-6 py-4 text-[#595562]">
+                            <div>{r.exam_title}</div>
+                            <div className="text-[10px] text-gray-400">{r.session_name}</div>
+                          </td>
+                          <td className="px-6 py-4 font-extrabold text-sm text-[#24212b]">
+                            {r.score} <span className="text-[10px] font-normal text-gray-400">/ 100</span>
+                          </td>
+                          <td className="px-6 py-4">
+                            <Badge variant={r.passed ? 'success' : 'danger'}>
+                              {r.passed ? 'LULUS' : 'TIDAK LULUS'}
+                            </Badge>
+                          </td>
+                          <td className="px-6 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                onClick={() => handleViewDetail(r.id)}
+                                className="p-1.5 text-gray-500 hover:text-[#583682] hover:bg-[#eae2f5] rounded transition cursor-pointer"
+                                title="Lihat Transkrip"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+
+                              {r.passed && (r as any).certificate_id && (
+                                <button
+                                  onClick={() =>
+                                    handleDownloadCert(
+                                      (r as any).certificate_id,
+                                      r.student_name || r.full_name || 'Peserta'
+                                    )
+                                  }
+                                  className="p-1.5 text-gray-500 hover:text-[#287a58] hover:bg-[#eaf4ef] rounded transition cursor-pointer"
+                                  title="Unduh Sertifikat PDF"
+                                >
+                                  <Download className="w-4 h-4" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <Pagination
+                  currentPage={resultsPage}
+                  totalPages={Math.max(1, Math.ceil(filteredResults.length / resultsPageSize))}
+                  totalItems={filteredResults.length}
+                  pageSize={resultsPageSize}
+                  onPageChange={setResultsPage}
+                  onPageSizeChange={(newSize) => {
+                    setResultsPageSize(newSize);
+                    setResultsPage(1);
+                  }}
+                  itemLabel="hasil ujian"
+                />
+              </>
             )}
           </Card>
         </div>
@@ -357,7 +428,7 @@ export const AdminResultsPage: React.FC = () => {
 
       {/* TAB 2: APPEALS (SANGGAHAN) */}
       {activeTab === 'appeals' && (
-        <Card hasShadow className="overflow-hidden p-0">
+        <Card hasShadow className="overflow-hidden p-0 border border-[#e6e1eb]">
           {appeals.length === 0 ? (
             <div className="p-8">
               <EmptyState
@@ -367,76 +438,93 @@ export const AdminResultsPage: React.FC = () => {
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
-                  <tr>
-                    <th className="px-6 py-3.5">Peserta</th>
-                    <th className="px-6 py-3.5">Ujian</th>
-                    <th className="px-6 py-3.5">Alasan Sanggahan</th>
-                    <th className="px-6 py-3.5">Status</th>
-                    <th className="px-6 py-3.5">Tanggal</th>
-                    <th className="px-6 py-3.5 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#e6e1eb]">
-                  {appeals.map((app) => (
-                    <tr key={app.id} className="hover:bg-[#faf9fc]/80 transition">
-                      <td className="px-6 py-4">
-                        <div className="font-bold text-[#24212b]">
-                          {app.student_name || app.full_name || '-'}
-                        </div>
-                        <div className="font-mono text-[11px] text-[#583682]">
-                          {app.identifier || '-'}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 text-[#595562]">{app.exam_title || 'Uji Kompetensi'}</td>
-                      <td className="px-6 py-4 max-w-sm">
-                        <div className="text-xs text-[#24212b] leading-relaxed line-clamp-3">
-                          {app.reason || app.message || '-'}
-                        </div>
-                        {(app.admin_notes || app.response) && (
-                          <div className="mt-1 text-[11px] text-[#583682] italic bg-[#faf9fc] p-1.5 rounded border border-[#e6e1eb]">
-                            Catatan Panitia: {app.admin_notes || app.response}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <Badge
-                          variant={
-                            app.status === 'approved' || (app.status as any) === 'accepted'
-                              ? 'success'
-                              : app.status === 'rejected'
-                              ? 'danger'
-                              : 'warning'
-                          }
-                        >
-                          {app.status === 'approved' || (app.status as any) === 'accepted'
-                            ? 'DISETUJUI'
-                            : app.status === 'rejected'
-                            ? 'DITOLAK'
-                            : 'MENUNGGU'}
-                        </Badge>
-                      </td>
-                      <td className="px-6 py-4 text-gray-400">
-                        {new Date(app.created_at).toLocaleDateString('id-ID')}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        {(app.status === 'pending' || (app.status as any) === 'open') && (
-                          <Button
-                            variant="secondary"
-                            className="text-[11px] min-h-[30px] px-2.5"
-                            onClick={() => openResolveAppealModal(app)}
-                          >
-                            Tanggapi
-                          </Button>
-                        )}
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
+                    <tr>
+                      <th className="px-6 py-3.5">Peserta</th>
+                      <th className="px-6 py-3.5">Ujian</th>
+                      <th className="px-6 py-3.5">Alasan Sanggahan</th>
+                      <th className="px-6 py-3.5">Status</th>
+                      <th className="px-6 py-3.5">Tanggal</th>
+                      <th className="px-6 py-3.5 text-right">Aksi</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#e6e1eb]">
+                    {appeals
+                      .slice((appealsPage - 1) * appealsPageSize, appealsPage * appealsPageSize)
+                      .map((app) => (
+                      <tr key={app.id} className="hover:bg-[#faf9fc]/80 transition">
+                        <td className="px-6 py-4">
+                          <div className="font-bold text-[#24212b]">
+                            {app.student_name || app.full_name || '-'}
+                          </div>
+                          <div className="font-mono text-[11px] text-[#583682]">
+                            {app.identifier || '-'}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 text-[#595562]">{app.exam_title || 'Uji Kompetensi'}</td>
+                        <td className="px-6 py-4 max-w-sm">
+                          <div className="text-xs text-[#24212b] leading-relaxed line-clamp-3">
+                            {app.reason || app.message || '-'}
+                          </div>
+                          {(app.admin_notes || app.response) && (
+                            <div className="mt-1 text-[11px] text-[#583682] italic bg-[#faf9fc] p-1.5 rounded border border-[#e6e1eb]">
+                              Catatan Panitia: {app.admin_notes || app.response}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-6 py-4">
+                          <Badge
+                            variant={
+                              app.status === 'approved' || (app.status as any) === 'accepted'
+                                ? 'success'
+                                : app.status === 'rejected'
+                                ? 'danger'
+                                : 'warning'
+                            }
+                          >
+                            {app.status === 'approved' || (app.status as any) === 'accepted'
+                              ? 'DISETUJUI'
+                              : app.status === 'rejected'
+                              ? 'DITOLAK'
+                              : 'MENUNGGU'}
+                          </Badge>
+                        </td>
+                        <td className="px-6 py-4 text-gray-400">
+                          {new Date(app.created_at).toLocaleDateString('id-ID')}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          {(app.status === 'pending' || (app.status as any) === 'open') && (
+                            <Button
+                              variant="secondary"
+                              className="text-[11px] min-h-[30px] px-2.5"
+                              onClick={() => openResolveAppealModal(app)}
+                            >
+                              Tanggapi
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <Pagination
+                currentPage={appealsPage}
+                totalPages={Math.max(1, Math.ceil(appeals.length / appealsPageSize))}
+                totalItems={appeals.length}
+                pageSize={appealsPageSize}
+                onPageChange={setAppealsPage}
+                onPageSizeChange={(newSize) => {
+                  setAppealsPageSize(newSize);
+                  setAppealsPage(1);
+                }}
+                itemLabel="sanggahan"
+              />
+            </>
           )}
         </Card>
       )}
@@ -518,7 +606,7 @@ export const AdminResultsPage: React.FC = () => {
               required
               value={adminNotes}
               onChange={(e) => setAdminNotes(e.target.value)}
-              placeholder="Catatan pertimbangan"
+              placeholder="Catatan"
               className="w-full p-3 bg-white border border-[#e6e1eb] rounded text-xs text-[#24212b] outline-none focus:border-[#583682]"
             />
           </div>
@@ -574,7 +662,7 @@ export const AdminResultsPage: React.FC = () => {
                 <div className="text-base font-extrabold text-[#583682]">
                   {selectedResultDetail.score} <span className="text-xs font-normal text-gray-400">/ 100</span>
                 </div>
-                <span className="text-[10px] text-[#595562]">Ambang: {selectedResultDetail.passing_score}</span>
+                <span className="text-[10px] text-[#287a58] font-semibold">Tersertifikasi Resmi</span>
               </div>
               <div>
                 <span className="text-[11px] text-[#595562] block mb-1">Kelulusan:</span>

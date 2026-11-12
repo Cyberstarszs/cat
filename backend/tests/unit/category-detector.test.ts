@@ -36,6 +36,12 @@ describe('category-detector unit tests', () => {
     expect(detectCategoryHeader('Nama: Budi Santoso')).toBeNull();
     expect(detectCategoryHeader('NIM: 2024101010')).toBeNull();
     expect(detectCategoryHeader('A. Ibukota Indonesia adalah Jakarta')).toBeNull();
+    expect(detectCategoryHeader('E. 84 KK')).toBeNull();
+    expect(detectCategoryHeader('B. 80 KK')).toBeNull();
+    expect(detectCategoryHeader('E. 598 KK')).toBeNull();
+    expect(detectCategoryHeader('E. 210 KK')).toBeNull();
+    expect(detectCategoryHeader('E. 380 KK')).toBeNull();
+    expect(detectCategoryHeader('C. 157.500.000')).toBeNull();
     expect(detectCategoryHeader('1. Siapakah presiden pertama RI?')).toBeNull();
     expect(detectCategoryHeader('Kunci: B')).toBeNull();
     expect(detectCategoryHeader('Pembahasan: Sutasoma adalah karya Mpu Tantular.')).toBeNull();

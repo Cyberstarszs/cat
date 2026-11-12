@@ -123,16 +123,31 @@ export function detectCategoryHeader(text: string): string | null {
   // 3. Section letter/roman numeral followed by uppercase title:
   // e.g. "A. PENALARAN VERBAL", "B. BAHASA INDONESIA", "I. LOGIKA ARITMATIKA"
   const sectionLetterMatch = clean.match(
-    /^(?:([A-Z])|(I|II|III|IV|V|VI|VII|VIII|IX|X))\.\s+([A-Z0-9\s\-\(\)\/\&]{4,})$/
+    /^(?:([A-Z])|(I|II|III|IV|V|VI|VII|VIII|IX|X))\.\s+([A-Za-z0-9\s\-\(\)\/\&]{4,})$/
   );
   if (sectionLetterMatch) {
+    const isSingleLetter = Boolean(sectionLetterMatch[1]);
     const rawTitle = sectionLetterMatch[3].trim();
+
+    // Never allow numbers as the first word of a category title (e.g. "84 KK")
+    if (/^\d/.test(rawTitle)) {
+      return null;
+    }
+
+    // If single letter A-E/A-Z, require explicit subtest/category keywords to avoid clashing with options
+    const hasCategoryKeyword = /^(?:TES|SUBTES|SUB-TES|BAGIAN|BIDANG|MODUL|KEMAMPUAN|PENALARAN|WAWASAN|LITERASI|NUMERIK|BAHASA|LOGIKA|PENGETAHUAN|KARAKTERISTIK|INTELIGENSI|INTELEGASI|POTENSI|DASAR)/i.test(
+      rawTitle
+    );
+
+    if (isSingleLetter && !hasCategoryKeyword) {
+      return null;
+    }
+
     // Verify it's not a question or simple option
     if (
       !rawTitle.endsWith('?') &&
       !rawTitle.endsWith('.') &&
-      (rawTitle === rawTitle.toUpperCase() ||
-        /^(?:TES|UJIAN|BIDANG|PENALARAN|KEMAMPUAN|LITERASI|NUMERIK|BAHASA|LOGIKA|PENGETAHUAN)/i.test(rawTitle))
+      (rawTitle === rawTitle.toUpperCase() || hasCategoryKeyword)
     ) {
       let cleaned = rawTitle.replace(/\s*\([A-Z0-9\s-]+\)$/i, '').trim();
       if (cleaned.length >= 3) {

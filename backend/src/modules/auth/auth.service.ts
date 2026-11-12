@@ -19,8 +19,60 @@ export interface LoginResult {
       institution: string | null;
       phone: string | null;
     } | null;
+    services_access?: {
+      spss: boolean;
+      nvivo: boolean;
+    };
   };
   expiresAt: Date;
+}
+
+export async function getUserServicesAccess(
+  userId: string,
+  role: string
+): Promise<{ spss: boolean; nvivo: boolean }> {
+  if (role === 'admin') {
+    return { spss: true, nvivo: true };
+  }
+
+  // 1. Tentukan status default: Mahasiswa (bukan umum) = true, Umum = false
+  let isMahasiswa = role === 'mahasiswa' || role === 'student';
+  if (isMahasiswa) {
+    const profileRes = await pool.query(
+      `SELECT identifier, institution FROM student_profiles WHERE user_id = $1;`,
+      [userId]
+    );
+    if (profileRes.rows.length > 0) {
+      const p = profileRes.rows[0];
+      if (
+        (p.institution && p.institution.toLowerCase().trim() === 'umum') ||
+        (p.identifier && p.identifier.toUpperCase().startsWith('UMUM'))
+      ) {
+        isMahasiswa = false;
+      }
+    }
+  }
+
+  let defaultSpss = isMahasiswa;
+  let defaultNvivo = isMahasiswa;
+
+  // 2. Cek apakah ada override eksplisit dari admin
+  const { rows } = await pool.query(
+    'SELECT service_key, is_allowed FROM service_access_permissions WHERE user_id = $1;',
+    [userId]
+  );
+  for (const r of rows) {
+    if (r.service_key === 'spss') {
+      defaultSpss = Boolean(r.is_allowed);
+    } else if (r.service_key === 'nvivo') {
+      defaultNvivo = Boolean(r.is_allowed);
+    }
+  }
+
+  return {
+    spss: defaultSpss,
+    nvivo: defaultNvivo,
+  };
 }
 
 export async function loginUser(
@@ -49,10 +101,10 @@ export async function loginUser(
       studentProfile = user.student_profiles;
     }
   } else {
-    // Identifier-based login (NIM / NISN) via Prisma
+    // Identifier-based login (NIM / NISN) via Prisma with case-insensitivity
     const profile = await prisma.student_profiles.findFirst({
       where: {
-        identifier: username,
+        identifier: { equals: username, mode: 'insensitive' },
         users: { deleted_at: null },
       },
       include: {
@@ -126,6 +178,8 @@ export async function loginUser(
     ipAddress,
   });
 
+  const servicesAccess = await getUserServicesAccess(user.id, user.role);
+
   return {
     token: rawToken,
     expiresAt,
@@ -142,6 +196,7 @@ export async function loginUser(
             phone: studentProfile.phone,
           }
         : null,
+      services_access: servicesAccess,
     },
   };
 }
@@ -229,6 +284,8 @@ export async function refreshSession(
 
   const sp = u.student_profiles;
 
+  const servicesAccess = await getUserServicesAccess(u.id, u.role);
+
   return {
     token: newRawToken,
     expiresAt,
@@ -245,6 +302,7 @@ export async function refreshSession(
             phone: sp.phone,
           }
         : null,
+      services_access: servicesAccess,
     },
   };
 }
@@ -282,7 +340,7 @@ export async function changeUserPassword(
 
   const newHash = await hashPassword(newPass);
 
-  await prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx: any) => {
     await tx.users.update({
       where: { id: userId },
       data: {

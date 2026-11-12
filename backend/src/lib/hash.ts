@@ -41,18 +41,19 @@ export function generateVerificationCode(): string {
 }
 
 export function generateTempPassword(): string {
-  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz';
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
   const numbers = '23456789';
   const special = '!@#$%&*';
   
   let pwd = '';
   // Ensure at least one from each class
-  pwd += letters[crypto.randomInt(letters.length)];
-  pwd += letters[crypto.randomInt(letters.length)].toLowerCase();
+  pwd += upper[crypto.randomInt(upper.length)];
+  pwd += lower[crypto.randomInt(lower.length)];
   pwd += numbers[crypto.randomInt(numbers.length)];
   pwd += special[crypto.randomInt(special.length)];
 
-  const allChars = letters + numbers + special;
+  const allChars = upper + lower + numbers + special;
   for (let i = 0; i < 8; i++) {
     pwd += allChars[crypto.randomInt(allChars.length)];
   }

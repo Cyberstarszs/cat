@@ -17,6 +17,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const paddingLeftClass = leftIcon ? '!pl-11' : 'pl-3.5';
     const paddingRightClass = rightIcon ? '!pr-11' : 'pr-3.5';
 
+    // Standardize input sizing: avoid bloated min-height unless explicitly requested
+    const hasExplicitHeight = /\b(h-|min-h-)/.test(className);
+    const heightClass = hasExplicitHeight ? '' : 'h-10';
+
     return (
       <div className="w-full flex flex-col gap-1.5 text-left">
         {label && (
@@ -34,7 +38,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           <input
             ref={ref}
             id={inputId}
-            className={`w-full min-h-[46px] py-2.5 bg-white border ${
+            className={`w-full ${heightClass} py-2 bg-white border ${
               error ? 'border-[#b63b48] ring-1 ring-[#b63b48]' : 'border-[#e6e1eb] focus:border-[#583682] focus:ring-2 focus:ring-[#583682]/15'
             } rounded-[6px] text-sm text-[#24212b] placeholder-gray-400 outline-none transition duration-150 ${paddingLeftClass} ${paddingRightClass} ${className}`}
             {...props}

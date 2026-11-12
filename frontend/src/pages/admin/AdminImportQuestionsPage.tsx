@@ -66,7 +66,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
   const { showToast } = useToast();
 
   const [file, setFile] = useState<File | null>(null);
-  const [importYear, setImportYear] = useState<number>(new Date().getFullYear());
+  const [importYear, setImportYear] = useState<string>(String(new Date().getFullYear()));
   const [previewData, setPreviewData] = useState<PreviewResponse | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -150,21 +150,20 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
   }, [previewData, selectedCategory, searchQuery]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6">
       {/* Page Header */}
       {!hideHeaderTitle ? (
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
           <div>
             <div className="text-[11px] font-bold text-[#583682] tracking-wider uppercase mb-1 flex items-center gap-2">
               <Layers className="w-3.5 h-3.5" />
-              BANK SOAL & ASESMEN AKADEMIK
+              BANK SOAL
             </div>
             <h1 className="font-display font-bold text-2xl text-[#24212b]">
-              Impor Massal Butir Soal (DOC / DOCX / CSV)
+              Impor Butir Soal
             </h1>
-            <p className="text-xs text-[#595562] mt-1 max-w-2xl leading-relaxed">
-              Unggah berkas naskah soal berformat Microsoft Word (<code>.docx</code> / <code>.doc</code>) seperti template 
-              <em> Tabulasi Soal Assessment LG</em> dengan kunci jawaban bertanda merah atau penanda kunci (<code>*</code> / <code>Kunci:</code>), atau berkas tabel CSV terstruktur.
+            <p className="text-xs text-[#595562] mt-1">
+              Unggah berkas soal berformat Word (.docx) atau CSV.
             </p>
           </div>
 
@@ -175,7 +174,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#cfc2df] hover:border-[#583682] rounded-[6px] text-xs font-semibold text-[#583682] hover:bg-[#faf9fc] transition shadow-xs"
             >
               <Download className="w-3.5 h-3.5" />
-              Template Word (.docx)
+              Template Word
             </a>
             <a
               href="/templates/Template_Soal_Assessment_FIA.csv"
@@ -183,14 +182,14 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#cfc2df] hover:border-[#583682] rounded-[6px] text-xs font-semibold text-[#583682] hover:bg-[#faf9fc] transition shadow-xs"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Template CSV (.csv)
+              Template CSV
             </a>
           </div>
         </div>
       ) : (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-[#f8f6fc] border border-[#e6e1eb] rounded-[8px]">
           <div className="text-xs text-[#595562]">
-            Unduh template format baku sebelum mengunggah naskah soal:
+            Format baku impor soal:
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a
@@ -199,7 +198,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#cfc2df] hover:border-[#583682] rounded-[6px] text-xs font-semibold text-[#583682] hover:bg-[#faf9fc] transition shadow-xs"
             >
               <Download className="w-3.5 h-3.5" />
-              Unduh Template Word (.docx)
+              Template Word
             </a>
             <a
               href="/templates/Template_Soal_Assessment_FIA.csv"
@@ -207,7 +206,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#cfc2df] hover:border-[#583682] rounded-[6px] text-xs font-semibold text-[#583682] hover:bg-[#faf9fc] transition shadow-xs"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
-              Unduh Template CSV (.csv)
+              Template CSV
             </a>
           </div>
         </div>
@@ -317,20 +316,19 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 bg-[#faf9fc] rounded-[8px] border border-[#e6e1eb]">
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-[#24212b] mb-0.5">
-              Tahun Soal untuk Berkas Impor
+              Tahun Soal
             </label>
             <p className="text-[11px] text-[#595562]">
-              Seluruh butir soal yang berhasil diimpor dari berkas ini akan dicatat pada tahun yang dipilih.
+              Tahun rilis butir soal yang diimpor.
             </p>
           </div>
-          <div className="w-full sm:w-44">
+          <div className="w-full sm:w-56">
             <input
-              type="number"
-              min={2000}
-              max={2100}
+              type="text"
               value={importYear}
-              onChange={(e) => setImportYear(Number(e.target.value))}
-              className="w-full h-10 px-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs font-bold text-[#24212b] outline-none focus:border-[#583682]"
+              onChange={(e) => setImportYear(e.target.value)}
+              placeholder="Contoh: 2026 atau 2026 A"
+              className="w-full h-10 min-h-0 px-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs font-bold text-[#24212b] outline-none focus:border-[#583682]"
             />
           </div>
         </div>
@@ -340,10 +338,10 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
             <Upload className="w-6 h-6" />
           </div>
           <h3 className="font-display font-bold text-base text-[#24212b] mb-1">
-            Pilih atau Tarik Berkas Soal ke Sini
+            Pilih atau Tarik Berkas ke Sini
           </h3>
           <p className="text-xs text-[#595562] max-w-md mx-auto mb-4">
-            Mendukung berkas <strong>Microsoft Word (.docx / .doc)</strong> dan <strong>Comma-Separated Values (.csv)</strong>.
+            Format: <strong>Word (.docx)</strong> atau <strong>CSV</strong>.
           </p>
 
           <input
@@ -355,7 +353,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
           />
           <label htmlFor="question-file-upload">
             <span className="inline-flex min-h-[40px] px-6 rounded-[6px] font-sans font-bold text-xs tracking-wider uppercase items-center justify-center gap-2 bg-[#583682] text-white cursor-pointer hover:bg-[#352148] transition shadow-xs">
-              {file ? `Ganti Berkas: ${file.name}` : 'Pilih Berkas (.DOC / .DOCX / .CSV)'}
+              {file ? 'Ganti Berkas' : 'Pilih Berkas'}
             </span>
           </label>
         </div>
@@ -378,8 +376,8 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
                   <span>•</span>
                   <Badge variant={file.name.toLowerCase().endsWith('.docx') || file.name.toLowerCase().endsWith('.doc') ? 'purple' : 'success'}>
                     {file.name.toLowerCase().endsWith('.docx') || file.name.toLowerCase().endsWith('.doc')
-                      ? `Microsoft Word (${file.name.toLowerCase().endsWith('.doc') ? '.doc' : '.docx'})`
-                      : 'CSV Spreadsheet'}
+                      ? 'Word'
+                      : 'CSV'}
                   </Badge>
                 </div>
               </div>
@@ -403,7 +401,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
                 className="text-xs flex-1 sm:flex-none"
                 leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
               >
-                Validasi & Pratinjau Soal
+                Pratinjau Soal
               </Button>
             </div>
           </div>
@@ -451,7 +449,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
                 Pratinjau Butir Soal ({filteredRows.length} dari {previewData.total_rows})
               </h3>
               <p className="text-xs text-[#595562] mt-0.5">
-                Periksa kesesuaian kategori, teks pertanyaan, opsi jawaban A–E, dan kunci yang terdeteksi sebelum menyimpan.
+                Periksa butir soal sebelum disimpan.
               </p>
             </div>
 
@@ -463,7 +461,7 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
               className="bg-[#287a58] border-[#287a58] hover:bg-[#206346] text-xs font-bold py-2.5 px-5 shadow-xs shrink-0 flex items-center gap-2"
             >
               <Check className="w-4 h-4" />
-              Simpan Semua Soal Tahun {importYear} ke Bank Soal ({previewData.valid_rows} Butir)
+              Simpan Soal ({previewData.valid_rows})
             </Button>
           </div>
 
@@ -500,13 +498,13 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
 
             {/* Search Input */}
             <div className="relative min-w-[220px]">
-              <Search className="w-4 h-4 text-[#754ead] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#754ead] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
               <input
                 type="text"
-                placeholder="Cari pertanyaan"
+                placeholder="Cari..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full !pl-10 pr-3 py-1.5 text-xs bg-white border border-[#cfc2df] rounded-[6px] focus:outline-none focus:border-[#583682] text-[#24212b]"
+                className="w-full !pl-11 pr-3 py-2 text-xs bg-white border border-[#cfc2df] rounded-[6px] focus:outline-none focus:border-[#583682] text-[#24212b] transition"
               />
             </div>
           </div>

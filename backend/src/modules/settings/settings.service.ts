@@ -95,26 +95,37 @@ const DEFAULT_SMTP: SmtpSettings = {
   host: process.env.SMTP_HOST || 'smtp.gmail.com',
   port: Number(process.env.SMTP_PORT) || 587,
   secure: process.env.SMTP_SECURE === 'true',
-  user: process.env.SMTP_USER || '',
-  pass: process.env.SMTP_PASS || '',
-  from_name: process.env.SMTP_FROM_NAME || 'CAT FIA Universitas Madura',
-  from_email: process.env.SMTP_FROM_EMAIL || 'cat-noreply@unira.ac.id',
-  rate_limit_per_minute: Number(process.env.EMAIL_RATE_LIMIT_PER_MINUTE) || 20,
-  delay_between_emails_ms: Number(process.env.EMAIL_DELAY_BETWEEN_MS) || 2000,
+  user: process.env.SMTP_USER || 'chris02311p@gmail.com',
+  pass: (process.env.SMTP_PASS || 'tezvaupvplhpxfsh').replace(/\s+/g, ''),
+  from_name: process.env.SMTP_FROM_NAME?.replace(/^"|"$/g, '') || 'CAT FIA Universitas Madura',
+  from_email: process.env.SMTP_FROM_EMAIL || 'chris02311p@gmail.com',
+  rate_limit_per_minute: Number(process.env.EMAIL_RATE_LIMIT_PER_MINUTE) || 12,
+  delay_between_emails_ms: Number(process.env.EMAIL_DELAY_BETWEEN_MS) || 3500,
 };
 
 export async function getSmtpSettings(): Promise<SmtpSettings> {
+  const defaultSmtp: SmtpSettings = {
+    ...DEFAULT_SMTP,
+    rate_limit_per_minute: Number(process.env.EMAIL_RATE_LIMIT_PER_MINUTE) || 12,
+    delay_between_emails_ms: Number(process.env.EMAIL_DELAY_BETWEEN_MS) || 3500,
+  };
+
   const { rows } = await pool.query(
     `SELECT value FROM system_settings WHERE key = 'smtp';`
   );
 
   if (rows.length === 0 || !rows[0].value) {
-    return { ...DEFAULT_SMTP };
+    return defaultSmtp;
   }
 
+  const dbVal = rows[0].value;
   return {
-    ...DEFAULT_SMTP,
-    ...rows[0].value,
+    ...defaultSmtp,
+    ...dbVal,
+    user: (dbVal.user && typeof dbVal.user === 'string' && dbVal.user.trim()) ? dbVal.user.trim() : defaultSmtp.user,
+    pass: (dbVal.pass && typeof dbVal.pass === 'string' && dbVal.pass.trim()) ? dbVal.pass.replace(/\s+/g, '') : defaultSmtp.pass,
+    from_name: (dbVal.from_name && typeof dbVal.from_name === 'string' && dbVal.from_name.trim()) ? dbVal.from_name.trim() : defaultSmtp.from_name,
+    from_email: (dbVal.from_email && typeof dbVal.from_email === 'string' && dbVal.from_email.trim()) ? dbVal.from_email.trim() : defaultSmtp.from_email,
   };
 }
 

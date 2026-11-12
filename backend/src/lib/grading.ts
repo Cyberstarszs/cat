@@ -155,7 +155,7 @@ export function evaluateScore(
       rawScore: 0,
       maxScore: 0,
       score: 0,
-      passed: false,
+      passed: passingScore <= 0,
     };
   }
 
@@ -163,7 +163,7 @@ export function evaluateScore(
   const maxRounded = roundHalfUp(maxScore, 2);
   const percentage = (rawScore / maxScore) * 100;
   const finalScore = roundHalfUp(percentage, 2);
-  const passed = finalScore >= passingScore;
+  const passed = passingScore <= 0 ? true : finalScore >= passingScore;
 
   return {
     rawScore: rawRounded,

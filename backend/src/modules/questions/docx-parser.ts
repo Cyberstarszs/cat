@@ -25,6 +25,19 @@ interface RawParaItem {
   isRed: boolean;
 }
 
+interface DraftOption {
+  letter: string;
+  text: string;
+  isCorrect: boolean;
+}
+
+interface DraftQuestion {
+  category: string;
+  stemLines: string[];
+  options: DraftOption[];
+  explicitKey?: string | null;
+}
+
 interface SectionBlock {
   category: string;
   items: RawParaItem[];
@@ -90,13 +103,216 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
     });
   }
 
-  // 1. Group items into sections
+  // Check if document has explicit question numbers or lettered options
+  let numberedCount = 0;
+  let letteredOptionCount = 0;
+  for (const item of rawItems) {
+    if (/^(?:soal\s+no(?:mor)?\.?\s*|no(?:mor)?\.?\s*|soal\s+)?\d+[\.\)](?!\d)\s+/i.test(item.text)) {
+      numberedCount++;
+    }
+    if (/^[A-Ea-e][\.\)\:\-]\s+/.test(item.text)) {
+      letteredOptionCount++;
+    }
+  }
+
+  const isStructured = numberedCount >= 5 || letteredOptionCount >= 10;
+
+  if (isStructured) {
+    // Structured mode: numbered questions and/or lettered options (A. B. C. D. E.)
+    const drafts: DraftQuestion[] = [];
+    let curCategory = defaultCategory;
+    let curDraft: DraftQuestion | null = null;
+    let curOpt: DraftOption | null = null;
+
+    function flushOpt() {
+      if (curOpt && curDraft) {
+        curDraft.options.push(curOpt);
+        curOpt = null;
+      }
+    }
+
+    function flushDraft() {
+      flushOpt();
+      if (curDraft && (curDraft.stemLines.length > 0 || curDraft.options.length > 0)) {
+        drafts.push(curDraft);
+      }
+      curDraft = null;
+    }
+
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
+      const line = it.text;
+
+      // 1. Check for Category / Subtest header
+      const detectedCat = detectCategoryHeader(line);
+      if (detectedCat) {
+        flushDraft();
+        curCategory = detectedCat;
+        continue;
+      }
+
+      // 2. Skip candidate metadata at top of document
+      if (
+        !curDraft &&
+        /^(nama|nim|fakultas|program\s+studi|prodi|jurusan|mata\s+kuliah|matkul|tanggal|waktu|dosen|kelas)\s*:/i.test(line)
+      ) {
+        continue;
+      }
+
+      // 3. Check for explicit question number
+      const qNumMatch = line.match(/^(?:soal\s+no(?:mor)?\.?\s*|no(?:mor)?\.?\s*|soal\s+)?(\d+)[\.\)](?!\d)\s*(.*)$/i);
+      if (qNumMatch) {
+        flushDraft();
+        curDraft = {
+          category: curCategory,
+          stemLines: qNumMatch[2] ? [qNumMatch[2]] : [],
+          options: [],
+        };
+        continue;
+      }
+
+      // 4. Check for option match
+      const optMatch = line.match(/^(?:[\*•]?\s*)(?:([A-Ea-e])[\.\)\:\-]\s*|\(([A-Ea-e])\)\s*|\[([A-Ea-e])\]\s*)(.*)$/);
+      if (optMatch) {
+        const letter = (optMatch[1] || optMatch[2] || optMatch[3]).toUpperCase();
+        let optText = (optMatch[4] || '').trim();
+        let isKey = it.isRed || line.startsWith('*') || optText.startsWith('*') || /\*+$/.test(optText);
+
+        if (/\s*[\(\[]\s*(?:kunci(?:\s+jawaban)?|kunci|benar|jawaban\s+benar)\s*[\)\]]$/i.test(optText)) {
+          isKey = true;
+          optText = optText.replace(/\s*[\(\[]\s*(?:kunci(?:\s+jawaban)?|kunci|benar|jawaban\s+benar)\s*[\)\]]$/i, '').trim();
+        }
+
+        if (!curDraft) {
+          curDraft = {
+            category: curCategory,
+            stemLines: [],
+            options: [],
+          };
+        }
+
+        // Implicit Option A detection (e.g. Question 50)
+        if (letter === 'B' && curDraft.options.length === 0 && !curOpt && curDraft.stemLines.length > 1) {
+          const prevLine = curDraft.stemLines[curDraft.stemLines.length - 2];
+          if (/\.{2,}$|\?$|\:\s*$/i.test(prevLine) || rawItems[i - 1].isRed) {
+            const popped = curDraft.stemLines.pop()!;
+            curDraft.options.push({
+              letter: 'A',
+              text: popped.trim(),
+              isCorrect: rawItems[i - 1].isRed,
+            });
+          }
+        }
+
+        flushOpt();
+
+        if (curDraft.options.some((o) => o.letter === letter)) {
+          flushDraft();
+          curDraft = {
+            category: curCategory,
+            stemLines: [],
+            options: [],
+          };
+        }
+
+        curOpt = {
+          letter,
+          text: optText,
+          isCorrect: isKey,
+        };
+        continue;
+      }
+
+      // 5. Explicit key line
+      const keyMatch = line.match(/^(?:kunci(?:\s+jawaban)?|jawaban(?:\s+benar)?|ans(?:wer)?)\s*[:=]\s*([A-Ea-e])/i);
+      if (keyMatch && curDraft) {
+        curDraft.explicitKey = keyMatch[1].toUpperCase();
+        continue;
+      }
+
+      // 6. Skip explanation lines
+      if (/^(?:pembahasan|penjelasan|explanation)\s*[:=]/i.test(line)) {
+        continue;
+      }
+
+      // 7. Continuation line
+      if (curOpt) {
+        curOpt.text = `${curOpt.text} ${line}`.trim();
+        if (it.isRed) curOpt.isCorrect = true;
+      } else if (curDraft) {
+        curDraft.stemLines.push(line);
+      }
+    }
+
+    flushDraft();
+
+    const optionLetters = ['A', 'B', 'C', 'D', 'E'];
+    const allQuestions: ParsedQuestion[] = [];
+    let questionNumber = 1;
+
+    for (const draft of drafts) {
+      let rawStem = draft.stemLines.join('\n').replace(/^\d+[\.\)]\s*/, '').trim();
+      if (!rawStem && draft.options.length === 0) continue;
+
+      let correctKey = 'A';
+      if (draft.explicitKey) {
+        correctKey = draft.explicitKey;
+      } else {
+        const markedOpt = draft.options.find((o) => o.isCorrect);
+        if (markedOpt) correctKey = markedOpt.letter;
+      }
+
+      const options: ParsedOption[] = draft.options.map((o, idx) => ({
+        position: idx + 1,
+        letter: o.letter || optionLetters[idx] || String.fromCharCode(65 + idx),
+        option_text: o.text,
+        is_correct: o.letter === correctKey,
+      }));
+
+      if (options.length > 0 && !options.some((o) => o.is_correct)) {
+        const matchKey = options.find((o) => o.letter === correctKey);
+        if (matchKey) {
+          matchKey.is_correct = true;
+        } else {
+          options[0].is_correct = true;
+          correctKey = options[0].letter;
+        }
+      }
+
+      const catName = draft.category;
+      let diff = 2;
+      let weight = 5.0;
+      if (catName.includes('Wawasan Kebangsaan') || catName.includes('TWK')) {
+        weight = 5.0;
+        diff = 2;
+      } else if (catName.includes('Inteligens') || catName.includes('TIU')) {
+        weight = 5.0;
+        diff = 3;
+      } else if (catName.includes('Karakteristik') || catName.includes('TKP')) {
+        weight = 5.0;
+        diff = 2;
+      }
+
+      allQuestions.push({
+        number: questionNumber++,
+        category: catName,
+        stem: rawStem,
+        difficulty: diff,
+        weight,
+        correct_key: correctKey,
+        options,
+      });
+    }
+
+    return allQuestions;
+  }
+
+  // Unstructured / Template mode (e.g. Template_Soal_Assessment_FIA.docx with 5-option red blocks)
   const sections: SectionBlock[] = [];
   let curCategory = defaultCategory;
   let curSectionItems: RawParaItem[] = [];
 
   for (const item of rawItems) {
-    // Check for Section / Subtest Header (TWK, TIU, TKP, Subtes:, Bagian:, Kategori:, etc.)
     const detected = detectCategoryHeader(item.text);
     if (detected) {
       if (curSectionItems.length > 0) {
@@ -107,7 +323,6 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
       continue;
     }
 
-    // Skip candidate metadata at top of document (Nama, NIM, Fakultas, Program Studi)
     if (
       /^(Nama|NIM|Fakultas|Program\s+Studi|Tanggal|Waktu)\s*:/i.test(item.text) &&
       sections.length === 0 &&
@@ -131,7 +346,6 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
     const secItems = sec.items;
     const catName = sec.category;
 
-    // Find indices of all red marked items in this section
     const redIndices: number[] = [];
     for (let i = 0; i < secItems.length; i++) {
       if (secItems[i].isRed) {
@@ -139,7 +353,6 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
       }
     }
 
-    // If red text exists, use red-anchored algorithm
     if (redIndices.length > 0) {
       let curStart = 0;
 
@@ -232,72 +445,6 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
           curStart = bestOptEnd + 1;
         }
       }
-    } else {
-      // Fallback: If no red highlight is used, parse by option letter markers A. B. C. D. E. and explicit key markers
-      let currentStem: string[] = [];
-      let currentOpts: ParsedOption[] = [];
-      let pendingKey: string | null = null;
-
-      function flush() {
-        if (currentStem.length > 0 && currentOpts.length >= 2) {
-          if (pendingKey) {
-            currentOpts.forEach((o) => {
-              o.is_correct = o.letter === pendingKey;
-            });
-          }
-
-          const correct = currentOpts.find((o) => o.is_correct) || currentOpts[0];
-          if (!currentOpts.some((o) => o.is_correct)) {
-            correct.is_correct = true;
-          }
-
-          allQuestions.push({
-            number: questionNumber++,
-            category: catName,
-            stem: currentStem.join('\n').replace(/^\d+[\.\)]\s*/, '').trim(),
-            difficulty: 2,
-            weight: 5.0,
-            correct_key: correct.letter,
-            options: [...currentOpts],
-          });
-        }
-        currentStem = [];
-        currentOpts = [];
-        pendingKey = null;
-      }
-
-      for (const it of secItems) {
-        const keyMatch = it.text.match(/^(?:kunci|jawaban|kunci\s*jawaban|ans|answer)\s*:\s*([A-E])/i);
-        if (keyMatch && currentOpts.length >= 2) {
-          pendingKey = keyMatch[1].toUpperCase();
-          flush();
-          continue;
-        }
-
-        const starMatch = it.text.match(/^[\*•]?\s*([A-E])[\.\)]\s*(.*)$/i);
-        const hasAsterisk = it.text.trim().startsWith('*') || it.text.includes('*');
-
-        if (starMatch && currentStem.length > 0) {
-          const letter = starMatch[1].toUpperCase();
-          const cleanText = starMatch[2].replace(/^\*\s*/, '').trim() || it.text;
-          const isMarkedCorrect = it.isRed || hasAsterisk;
-
-          currentOpts.push({
-            position: currentOpts.length + 1,
-            letter,
-            option_text: cleanText,
-            is_correct: isMarkedCorrect,
-          });
-          if (currentOpts.length === 5) flush();
-        } else {
-          const isNewQuestionHeader = /^\d+[\.\)]\s+/.test(it.text.trim());
-          if (isNewQuestionHeader && currentOpts.length > 0) {
-            flush();
-          }
-          currentStem.push(it.text);
-        }
-      }
-      flush();
     }
   }
 

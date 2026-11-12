@@ -93,13 +93,13 @@ export const HistoryPage: React.FC = () => {
         <label>
           <span className="text-xs font-bold text-[#24212b] block mb-1">Cari Ujian</span>
           <div className="relative flex items-center">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari ujian"
-              className="w-full bg-white border border-[#e6e1eb] rounded-[6px] !pl-10 pr-3 py-2 text-xs text-[#24212b] outline-none focus:border-[#583682]"
+              placeholder="Cari..."
+              className="w-full bg-white border border-[#e6e1eb] rounded-[6px] !pl-11 pr-3 py-2 text-xs text-[#24212b] outline-none focus:border-[#583682] transition"
             />
           </div>
         </label>

@@ -1,7 +1,7 @@
 {
   "name": "governance",
   "version": "1.0.0",
-  "description": "================================================================================\r SPESIFIKASI KEBUTUHAN PERANGKAT LUNAK (SRS)\r CAT GOVERNANCE - Sistem Uji Kompetensi Umum Fakultas Ilmu Administrasi (FIA)\r ================================================================================",
+  "description": "================================================================================\r SPESIFIKASI KEBUTUHAN PERANGKAT LUNAK (SRS)\r LOGIC: Leadership, Governance, Innovation, & Connectifity - Sistem Uji Kompetensi Umum Fakultas Ilmu Administrasi (FIA)\r ================================================================================",
   "main": "dist/server.js",
   "type": "module",
   "scripts": {
@@ -37,6 +37,7 @@
     "dotenv": "^18.0.7",
     "fastify": "^5.12.7",
     "kysely": "^0.28.17",
+    "node-unrar-js": "^2.0.2",
     "nodemailer": "^10.1.7",
     "pdfkit": "^0.20.2",
     "pg": "^8.23.1",

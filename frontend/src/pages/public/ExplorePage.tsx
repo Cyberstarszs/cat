@@ -25,7 +25,6 @@ import {
 export const ExplorePage: React.FC = () => {
   const [publicSessions, setPublicSessions] = useState<any[]>([]);
   const [mySessions, setMySessions] = useState<any[]>([]);
-  const [activeTab, setActiveTab] = useState<'all' | 'mine'>('all');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,23 +39,18 @@ export const ExplorePage: React.FC = () => {
       setLoading(true);
       setError(null);
       try {
-        // Ambil seluruh jadwal ujian aktif & terjadwal yang diatur admin
-        const publicList = await sessionService.getPublicSessions().catch(() => []);
-        if (!isMounted) return;
-        setPublicSessions(publicList || []);
-
-        // Jika user sudah login, ambil juga sesi terdaftarnya
         if (isAuthenticated) {
+          // Hanya ambil sesi ujian yang diikuti oleh user ini
           const myList = await sessionService.getMySessions().catch(() => []);
           if (!isMounted) return;
           setMySessions(myList || []);
-          if (myList && myList.length > 0) {
-            setActiveTab('mine');
-          } else {
-            setActiveTab('all');
-          }
+          setPublicSessions([]);
         } else {
-          setActiveTab('all');
+          // Jika belum login, ambil seluruh jadwal ujian publik yang diatur admin
+          const publicList = await sessionService.getPublicSessions().catch(() => []);
+          if (!isMounted) return;
+          setPublicSessions(publicList || []);
+          setMySessions([]);
         }
       } catch (err: any) {
         if (isMounted) {
@@ -74,8 +68,8 @@ export const ExplorePage: React.FC = () => {
     };
   }, [isAuthenticated]);
 
-  // Sesi yang ditampilkan berdasarkan tab aktif dan pencarian
-  const baseSessions = activeTab === 'mine' && isAuthenticated ? mySessions : publicSessions;
+  // Sesi yang ditampilkan: jika login, hanya sesi milik user ini saja
+  const baseSessions = isAuthenticated ? mySessions : publicSessions;
   const displayedSessions = baseSessions.filter((sess) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
@@ -270,13 +264,13 @@ export const ExplorePage: React.FC = () => {
               <div className="bg-white/10 border border-white/15 rounded-[8px] p-3.5 backdrop-blur-xs">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#d1bfeb] flex items-center gap-1.5 mb-1">
                   <Shield className="w-3.5 h-3.5" />
-                  AMBANG BATAS KELULUSAN
+                  SERTIFIKASI KOMPETENSI
                 </div>
                 <div className="text-xs font-bold text-white">
-                  {Math.round(Number(nearestSession.passing_score) || 70)} / 100
+                  Penerbitan Langsung
                 </div>
                 <div className="text-[11px] text-[#e0d3f2]">
-                  Standar kelulusan kompetensi
+                  Sertifikat resmi ber-QR Code
                 </div>
               </div>
             </div>
@@ -290,7 +284,7 @@ export const ExplorePage: React.FC = () => {
           <div>
             <div className="eyebrow text-xs">AGENDA UJIAN</div>
             <h2 className="font-display font-bold text-lg text-[#24212b]">
-              {activeTab === 'mine' ? 'Sesi Ujian Terdaftar Anda' : 'Daftar Seluruh Sesi Ujian'}
+              {isAuthenticated ? 'Sesi Ujian yang Diikuti' : 'Daftar Seluruh Sesi Ujian'}
             </h2>
           </div>
 
@@ -308,32 +302,7 @@ export const ExplorePage: React.FC = () => {
               />
             </div>
 
-            {isAuthenticated && (
-              <div className="flex items-center gap-1.5 bg-[#eae5f2] p-1 rounded-md text-xs font-semibold shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('mine')}
-                  className={`px-3 py-1.5 rounded transition ${
-                    activeTab === 'mine'
-                      ? 'bg-white text-[#583682] shadow-xs'
-                      : 'text-[#595562] hover:text-[#24212b]'
-                  }`}
-                >
-                  Ujian Saya ({mySessions.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('all')}
-                  className={`px-3 py-1.5 rounded transition ${
-                    activeTab === 'all'
-                      ? 'bg-white text-[#583682] shadow-xs'
-                      : 'text-[#595562] hover:text-[#24212b]'
-                  }`}
-                >
-                  Semua Jadwal ({publicSessions.length})
-                </button>
-              </div>
-            )}
+            
           </div>
         </div>
 
@@ -348,16 +317,16 @@ export const ExplorePage: React.FC = () => {
               title={
                 search.trim()
                   ? 'Sesi Ujian Tidak Ditemukan'
-                  : activeTab === 'mine'
-                  ? 'Belum Ada Sesi Terdaftar'
-                  : 'Belum Ada Jadwal Sesi'
+                  : isAuthenticated
+                  ? 'Belum Ada Jadwal Sesi Ujian'
+                  : 'Belum Ada Sesi Ujian Terbuka'
               }
               description={
                 search.trim()
                   ? `Tidak ada sesi ujian yang cocok dengan kata kunci "${search}".`
-                  : activeTab === 'mine'
-                  ? 'Akun Anda belum didaftarkan ke sesi ujian manapun. Anda dapat melihat jadwal umum atau menghubungi panitia.'
-                  : 'Saat ini belum ada sesi ujian aktif yang dibuka untuk publik.'
+                  : isAuthenticated
+                  ? 'Saat ini belum ada jadwal sesi ujian yang dibuka atau ditugaskan untuk akun Anda. Informasi pembagian sesi di laboratorium akan tampil di sini.'
+                  : 'Saat ini belum ada sesi ujian aktif yang dibuka untuk publik. Silakan masuk ke akun untuk memeriksa sesi khusus Anda.'
               }
               icon={<Calendar className="w-8 h-8 text-[#583682]" />}
             />

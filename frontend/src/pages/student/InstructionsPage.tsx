@@ -8,13 +8,9 @@ import { Card } from '../../components/ui/Card';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ErrorAlert } from '../../components/ui/EmptyState';
 import {
-  ShieldAlert,
-  Clock,
   CheckCircle2,
   AlertTriangle,
   ArrowLeft,
-  KeyRound,
-  FileText,
   Check,
 } from 'lucide-react';
 
@@ -146,8 +142,7 @@ export const InstructionsPage: React.FC = () => {
 
       <Card hasShadow className="space-y-6">
         <div>
-          <h3 className="font-display font-bold text-base text-[#24212b] mb-3 flex items-center gap-2">
-            <ShieldAlert className="w-5 h-5 text-[#583682]" />
+          <h3 className="font-display font-bold text-base text-[#24212b] mb-3">
             Ketentuan & Tata Tertib Ujian
           </h3>
           <ul className="space-y-3 text-xs text-[#595562] leading-relaxed">
@@ -182,9 +177,8 @@ export const InstructionsPage: React.FC = () => {
         {/* PIN Akses Sesi jika diatur oleh pengawas/admin */}
         {session?.has_access_code && (
           <div className="p-4 bg-[#fbf9fe] border-2 border-[#583682]/25 rounded-[8px] space-y-2">
-            <label className="flex items-center gap-2 text-xs font-bold text-[#24212b]">
-              <KeyRound className="w-4 h-4 text-[#583682]" />
-              <span>Kode Akses (PIN Sesi) <span className="text-red-500">*</span></span>
+            <label className="block text-xs font-bold text-[#24212b]">
+              Kode Akses (PIN Sesi) <span className="text-red-500">*</span>
             </label>
             <p className="text-[11px] text-[#595562]">
               Masukkan PIN sesi yang diberikan oleh pengawas ruangan.
@@ -193,7 +187,7 @@ export const InstructionsPage: React.FC = () => {
               type="text"
               value={accessCode}
               onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-              placeholder="PIN sesi"
+              placeholder="PIN"
               className="w-full sm:w-72 px-3.5 py-2 rounded bg-white border border-[#e6e1eb] font-mono font-bold tracking-widest text-[#583682] uppercase text-sm focus:outline-none focus:ring-2 focus:ring-[#583682]"
             />
           </div>

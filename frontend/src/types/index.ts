@@ -12,6 +12,23 @@ export interface User {
   created_at: string;
   profile?: StudentProfile | null;
   student_profile?: StudentProfile | null;
+  services_access?: {
+    spss: boolean;
+    nvivo: boolean;
+  };
+}
+
+export interface ServiceAccessUser {
+  user_id: string;
+  email: string;
+  role: string;
+  status: string;
+  identifier: string | null;
+  full_name: string | null;
+  institution: string | null;
+  can_access_spss: boolean;
+  can_access_nvivo: boolean;
+  granted_at: string | null;
 }
 
 export interface StudentProfile {
@@ -34,6 +51,10 @@ export interface LoginResponse {
     role: UserRole;
     must_change_password: boolean;
     student_profile?: StudentProfile | null;
+    services_access?: {
+      spss: boolean;
+      nvivo: boolean;
+    };
   };
   expires_at: string;
 }
@@ -59,6 +80,7 @@ export interface ExamQuestionRule {
   category_name?: string;
   category_code?: string;
   question_count: number;
+  selected_question_ids?: string[] | null;
 }
 
 export interface Exam {
@@ -66,7 +88,7 @@ export interface Exam {
   title: string;
   code: string;
   description?: string;
-  year?: number;
+  year?: number | string;
   passing_score: number;
   duration_minutes: number;
   status: ExamStatus;
@@ -80,7 +102,7 @@ export interface Exam {
   shuffle_options?: boolean;
 }
 
-export type SessionStatus = 'scheduled' | 'active' | 'completed' | 'cancelled';
+export type SessionStatus = 'scheduled' | 'active' | 'completed' | 'cancelled' | 'draft';
 
 export interface ExamSession {
   id: string;
@@ -92,11 +114,11 @@ export interface ExamSession {
   status: SessionStatus;
   exam_title?: string;
   exam_code?: string;
-  exam_year?: number;
+  exam_year?: number | string;
   passing_score?: number;
   duration_minutes?: number;
   capacity?: number | null;
-  question_year?: number | null;
+  question_year?: number | string | null;
   has_access_code?: boolean;
   enrolled_count?: number;
   completed_count?: number;
@@ -153,6 +175,7 @@ export interface SessionEnrollment {
   role?: string;
   email?: string;
   institution?: string;
+  initial_password?: string;
   attempt_status?: string;
   score?: number;
 }
@@ -188,12 +211,13 @@ export interface Question {
   version_no?: number;
   stem?: string;
   weight?: number;
-  year?: number;
+  year?: number | string;
+  explanation?: string | null;
   options?: QuestionOption[];
   created_at: string;
 }
 
-export type AttemptStatus = 'in_progress' | 'submitted' | 'timed_out' | 'void';
+export type AttemptStatus = 'in_progress' | 'submitted' | 'auto_submitted' | 'timed_out' | 'void';
 
 export interface AttemptQuestionItem {
   id: string; // attempt_question_id
@@ -223,6 +247,7 @@ export interface StartAttemptResponse {
 export interface AttemptDetail {
   id: string;
   session_id: string;
+  result_id?: string;
   exam_title?: string;
   status: AttemptStatus;
   started_at: string;
@@ -306,6 +331,7 @@ export interface Certificate {
   institution?: string;
   exam_title: string;
   score: number;
+  qr_code_url?: string;
 }
 
 export interface VerifyCertificateResponse {
@@ -429,4 +455,149 @@ export interface EmailOutboxStats {
   sent_count: string | number;
   failed_count: string | number;
   total_count: string | number;
+  sent_last_24h?: string | number;
+  circuit_breaker?: {
+    active: boolean;
+    remainingSeconds: number;
+    reason: string | null;
+  };
+}
+
+
+// ==========================================
+// SISTEM & LAYANAN (POLICY BRIEF, NVIVO, SPSS)
+// ==========================================
+
+export interface PolicyBrief {
+  id: string;
+  title: string;
+  sector: string;
+  authors: string;
+  institution: string;
+  target_stakeholder: string;
+  executive_summary: string;
+  problem_statement?: string;
+  policy_options?: string;
+  recommendations: string;
+  file_name: string;
+  file_data?: string;
+  file_size_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NvivoResource {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  file_name: string;
+  file_data?: string;
+  file_size_bytes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SpssQuestion {
+  id: string;
+  code: string;
+  text: string;
+}
+
+export interface SpssRespondentRow {
+  id: string;
+  values: Record<string, number>;
+}
+
+export interface SpssPractice {
+  id: string;
+  user_id: string | null;
+  title: string;
+  description?: string;
+  variable_name?: string;
+  scale_min: number;
+  scale_max: number;
+  scale_labels: Record<string, string>;
+  questions: SpssQuestion[];
+  respondents_data: SpssRespondentRow[];
+  is_template: boolean;
+  question_count?: number;
+  respondent_count?: number;
+  user_email?: string;
+  full_name?: string;
+  identifier?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NvivoQuestionItem {
+  id: string;
+  code: string;
+  question: string;
+  objective?: string;
+  target_nodes?: string[];
+}
+
+export interface NvivoNodeItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  color?: string;
+}
+
+export interface NvivoInformantItem {
+  id: string;
+  name: string;
+  role: string;
+  institution?: string;
+  answers: Record<string, string>;
+}
+
+export interface NvivoPractice {
+  id: string;
+  user_id: string | null;
+  title: string;
+  research_topic: string;
+  description?: string;
+  target_informants?: string;
+  questions: NvivoQuestionItem[];
+  nodes: NvivoNodeItem[];
+  informants: NvivoInformantItem[];
+  is_template: boolean;
+  question_count?: number;
+  informant_count?: number;
+  node_count?: number;
+  user_email?: string;
+  full_name?: string;
+  identifier?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Thesis {
+  id: string;
+  title: string;
+  author_name: string;
+  identifier?: string | null;
+  department: string;
+  degree: 'S1';
+  year: number;
+  abstract?: string | null;
+  advisor?: string | null;
+  keywords?: string | null;
+  file_name: string;
+  file_data?: string | null;
+  file_size_bytes: number;
+  file_format: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ThesisStats {
+  total: number;
+  total_s1: number;
+  departments: { department: string; count: number }[];
+  years: number[];
+  cohorts?: string[];
 }

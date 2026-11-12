@@ -9,6 +9,7 @@ import {
   updateSmtpSettings,
 } from './settings.service.js';
 import { testSmtpConnection } from '../email/email.service.js';
+import { getCircuitBreakerStatus } from '../../jobs/email-queue.job.js';
 import { pool } from '../../db/connection.js';
 
 const updateSettingsSchema = z.object({
@@ -140,13 +141,14 @@ export const settingsRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
         whereClause = `WHERE o.status = $1`;
       }
 
-      // Query Stats Ringkasan
+      // Query Stats Ringkasan (Termasuk pelacak kuota 24 jam Gmail & Circuit Breaker)
       const { rows: statsRows } = await pool.query(`
         SELECT 
           COUNT(*) FILTER (WHERE status = 'pending') AS pending_count,
           COUNT(*) FILTER (WHERE status = 'sending') AS sending_count,
           COUNT(*) FILTER (WHERE status = 'sent') AS sent_count,
           COUNT(*) FILTER (WHERE status = 'failed') AS failed_count,
+          COUNT(*) FILTER (WHERE status = 'sent' AND sent_at > now() - INTERVAL '24 hours') AS sent_last_24h,
           COUNT(*) AS total_count
         FROM email_outbox;
       `);
@@ -177,7 +179,10 @@ export const settingsRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
 
       return reply.send({
         items,
-        stats: statsRows[0],
+        stats: {
+          ...statsRows[0],
+          circuit_breaker: getCircuitBreakerStatus(),
+        },
         meta: { total, limit: numLimit, offset: numOffset },
       });
     },

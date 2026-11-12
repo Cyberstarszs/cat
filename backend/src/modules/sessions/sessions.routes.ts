@@ -16,6 +16,7 @@ import {
   publishSessionResults,
   finalizeSession,
   regradeSession,
+  resendSessionCredentials,
 } from './sessions.service.js';
 import { generateSessionCredentialsPDF, generateSessionBapPDFBuffer } from './sessions.pdf.js';
 import { startExamAttempt } from '../attempts/attempts.service.js';
@@ -30,7 +31,7 @@ const createSessionSchema = z.object({
   ends_at: z.string().datetime({ offset: true }),
   capacity: z.number().int().positive().optional().nullable(),
   access_code: z.string().min(4).max(30).optional().nullable(),
-  question_year: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
+  question_year: z.union([z.string().trim().max(50), z.number()]).transform((v) => String(v).trim()).optional().nullable(),
 });
 
 const updateSessionSchema = z.object({
@@ -38,7 +39,7 @@ const updateSessionSchema = z.object({
   starts_at: z.string().datetime({ offset: true }).optional(),
   ends_at: z.string().datetime({ offset: true }).optional(),
   capacity: z.number().int().positive().optional().nullable(),
-  question_year: z.coerce.number().int().min(1900).max(2100).optional().nullable(),
+  question_year: z.union([z.string().trim().max(50), z.number()]).transform((v) => String(v).trim()).optional().nullable(),
 });
 
 const accessCodeSchema = z.object({
@@ -304,7 +305,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
       }
       if (parse.data.question_year !== undefined) {
         updates.push(`question_year = $${idx++}`);
-        params.push(parse.data.question_year || null);
+        params.push(parse.data.question_year ? String(parse.data.question_year).trim() : null);
       }
 
       params.push(id);
@@ -414,8 +415,8 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
 
       const { rows } = await pool.query(
         `SELECT 
-          se.id, se.id AS enrollment_id, se.status AS enrollment_status, se.registered_at,
-          sp.identifier, sp.full_name, sp.institution, sp.phone, u.email, u.role,
+          se.id, se.id AS enrollment_id, se.student_id, se.status AS enrollment_status, se.registered_at,
+          sp.identifier, sp.full_name, sp.institution, sp.phone, sp.initial_password, u.email, u.role,
           a.id AS attempt_id, a.attempt_no, a.status AS attempt_status,
           r.id AS result_id, r.score, r.passed
          FROM session_enrollments se
@@ -465,6 +466,21 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
 
       const result = await enrollStudents(id, parse.data.student_identifiers, request.user!.id, request.ip);
       return reply.send({ success: true, ...result });
+    },
+  });
+
+  // POST /sessions/:id/resend-credentials (Admin - Kirim Ulang Email Kredensial Peserta Sesi)
+  fastify.post('/sessions/:id/resend-credentials', {
+    preHandler: [requireRoles(['admin'])],
+    handler: async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const body = request.body as { student_id?: string } | undefined;
+      const result = await resendSessionCredentials(id, body?.student_id, request.user!.id, request.ip);
+      return reply.send({
+        success: true,
+        count: result.count,
+        message: `Berhasil mengantrekan ${result.count} email kredensial login peserta sesi.`,
+      });
     },
   });
 
@@ -560,7 +576,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
           r.score, r.passed,
           COUNT(DISTINCT ans.attempt_question_id) FILTER (WHERE ans.selected_option_id IS NOT NULL) AS answered_count,
           COUNT(DISTINCT ans.attempt_question_id) FILTER (WHERE ans.is_flagged = true) AS flagged_count,
-          COUNT(DISTINCT ae.id) FILTER (WHERE ae.event_type IN ('tab_switch', 'fullscreen_exit', 'window_blur')) AS violation_count
+          COUNT(DISTINCT ae.id) FILTER (WHERE ae.event_type IN ('tab_switch', 'fullscreen_exit', 'window_blur', 'blur', 'copy_attempt', 'devtools_attempt')) AS violation_count
          FROM session_enrollments se
          JOIN student_profiles sp ON sp.user_id = se.student_id
          LEFT JOIN attempts a ON a.enrollment_id = se.id

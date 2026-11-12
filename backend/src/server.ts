@@ -31,7 +31,7 @@ async function startServer() {
     const poolMetrics = getPoolMetrics();
 
     console.log(`\n===============================================================`);
-    console.log(`[SERVER] CAT GOVERNANCE Backend Berjalan Siap Digunakan`);
+    console.log(`[SERVER] LOGIC: Leadership, Governance, Innovation, & Connectifity Backend Berjalan Siap Digunakan`);
     console.log(`> Akses Lokal (Komputer Admin):   http://localhost:${env.PORT}`);
     if (networkIps.length > 0) {
       networkIps.forEach((ip) => {

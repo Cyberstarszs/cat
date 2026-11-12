@@ -13,6 +13,7 @@ import { Modal } from '../../components/ui/Modal';
 import { alert } from '../../utils/alert';
 import { ShieldAlert, Search, RefreshCw, Bell, Eye, Download, FileCode, Filter } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
+import { Pagination } from '../../components/ui/Pagination';
 
 export const AdminAuditLogsPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -20,6 +21,14 @@ export const AdminAuditLogsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [entityFilter, setEntityFilter] = useState('all');
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, entityFilter]);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [selectedLogForDetail, setSelectedLogForDetail] = useState<AuditLog | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -50,7 +59,7 @@ export const AdminAuditLogsPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await auditService.getAuditLogs({ limit: 100 });
+      const data = await auditService.getAuditLogs({ limit: 500 });
       setLogs(data);
     } catch (err: any) {
       setError(err.message || 'Gagal memuat log audit.');
@@ -163,7 +172,7 @@ export const AdminAuditLogsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-center gap-4">
         <div className="w-full sm:w-80">
           <Input
-            placeholder="Cari log audit"
+            placeholder="Cari..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="w-4 h-4 text-gray-400" />}
@@ -202,7 +211,8 @@ export const AdminAuditLogsPage: React.FC = () => {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
                 <tr>
@@ -215,7 +225,9 @@ export const AdminAuditLogsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6e1eb]">
-                {filteredLogs.map((log) => (
+                {filteredLogs
+                  .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+                  .map((log) => (
                   <tr key={log.id} className="hover:bg-[#faf9fc]/80 transition">
                     <td className="px-6 py-4 font-mono text-gray-500 whitespace-nowrap">
                       {formatWIBDateTime(log.created_at)}
@@ -248,7 +260,21 @@ export const AdminAuditLogsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        )}
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={Math.max(1, Math.ceil(filteredLogs.length / pageSize))}
+            totalItems={filteredLogs.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            itemLabel="log audit"
+          />
+        </>
+      )}
       </Card>
         </div>
       )}

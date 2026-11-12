@@ -12,6 +12,10 @@ export default defineConfig({
       'tests/integration/advanced-invariants.test.ts',
       'tests/integration/audit-completion.test.ts',
       'tests/integration/audit-cycle4.test.ts',
+      'tests/integration/services.test.ts',
+      'tests/integration/theses.test.ts',
+      'tests/integration/download-integrity.test.ts',
+      'tests/integration/instant-exam-completion.test.ts',
     ],
   },
 });

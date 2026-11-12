@@ -26,9 +26,12 @@ import { appealRoutes } from './modules/appeals/appeals.routes.js';
 import { notificationRoutes } from './modules/notifications/notifications.routes.js';
 import { auditRoutes } from './modules/audit/audit.routes.js';
 import { settingsRoutes } from './modules/settings/settings.routes.js';
+import { servicesRoutes } from './modules/services/services.routes.js';
+import { thesesRoutes } from './modules/services/theses.routes.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const fastify = Fastify({
+    trustProxy: true,
     genReqId: () => crypto.randomUUID(),
     logger: env.NODE_ENV === 'development'
       ? {
@@ -119,7 +122,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Root welcome endpoint
   fastify.get('/', async (_request, reply) => {
     return reply.send({
-      app: 'CAT GOVERNANCE',
+      app: 'LOGIC: Leadership, Governance, Innovation, & Connectifity',
       description: 'Sistem Uji Kompetensi Berbasis Komputer Fakultas Ilmu Administrasi (FIA)',
       status: 'ONLINE',
       version: '1.0.0',
@@ -137,6 +140,21 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Root certificate verify alias (convenience for QR code scans)
   fastify.get('/verify/:code', async (request, reply) => {
     const { code } = request.params as { code: string };
+    const accept = request.headers.accept || '';
+    if (accept.includes('text/html')) {
+      const origin = (request.headers.origin as string) || (request.headers.referer as string) || '';
+      let frontendUrl = 'http://localhost:5173';
+      if (origin) {
+        try {
+          const u = new URL(origin);
+          frontendUrl = `${u.protocol}//${u.host}`;
+        } catch {}
+      } else if (request.headers.host) {
+        const hostWithoutPort = (request.headers.host as string).split(':')[0];
+        frontendUrl = `http://${hostWithoutPort}:5173`;
+      }
+      return reply.redirect(`${frontendUrl}/verify/${encodeURIComponent(code)}`);
+    }
     return reply.redirect(`/api/v1/verify/${code}`);
   });
 
@@ -185,6 +203,8 @@ export async function buildApp(): Promise<FastifyInstance> {
       await v1.register(notificationRoutes);
       await v1.register(auditRoutes);
       await v1.register(settingsRoutes);
+      await v1.register(servicesRoutes);
+      await v1.register(thesesRoutes);
     },
     { prefix: '/api/v1' }
   );

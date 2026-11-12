@@ -24,19 +24,65 @@ export const AdminLayout: React.FC = () => {
     });
   };
 
-  const getPageTitle = (pathname: string): string => {
-    if (pathname.includes('/admin/dashboard')) return 'Dashboard';
-    if (pathname.includes('/admin/users')) return 'Pengguna';
-    if (pathname.includes('/admin/subtests') || pathname.includes('/admin/categories')) return 'Subtes Soal';
-    if (pathname.includes('/admin/exams')) return 'Paket Ujian';
-    if (pathname.includes('/admin/questions')) return 'Bank Soal';
-    if (pathname.includes('/admin/schedules')) return 'Jadwal Sesi';
-    if (pathname.includes('/admin/participants')) return 'Data Peserta';
-    if (pathname.includes('/admin/results')) return 'Hasil Ujian';
-    if (pathname.includes('/admin/activity-log') || pathname.includes('/admin/notifications')) return 'Log & Notifikasi';
-    if (pathname.includes('/admin/settings')) return 'Pengaturan';
-    return 'Admin';
+  const getPageMeta = (pathname: string): { title: string; category: string } => {
+    if (pathname.includes('/admin/dashboard')) {
+      return { title: 'Dashboard Utama', category: 'UTAMA' };
+    }
+    if (pathname.includes('/admin/questions')) {
+      return { title: 'Bank Soal Ujian', category: 'PELAKSANAAN UJIAN' };
+    }
+    if (
+      pathname.includes('/admin/exams') ||
+      pathname.includes('/admin/subtests') ||
+      pathname.includes('/admin/categories')
+    ) {
+      return { title: 'Paket Ujian & Subtes', category: 'PELAKSANAAN UJIAN' };
+    }
+    if (pathname.includes('/admin/schedules')) {
+      return { title: 'Jadwal Sesi & Pengawasan', category: 'PELAKSANAAN UJIAN' };
+    }
+    if (pathname.includes('/admin/participants')) {
+      return { title: 'Data Peserta Ujian', category: 'PELAKSANAAN UJIAN' };
+    }
+    if (pathname.includes('/admin/results')) {
+      return { title: 'Hasil Ujian & Evaluasi', category: 'PELAKSANAAN UJIAN' };
+    }
+    if (
+      pathname.includes('/admin/services/theses') ||
+      pathname.includes('/admin/theses') ||
+      pathname.includes('/admin/skripsi') ||
+      pathname.includes('/admin/tesis')
+    ) {
+      return { title: 'Repositori Skripsi S1', category: 'LAYANAN & LABORATORIUM' };
+    }
+    if (pathname.includes('/admin/spss') || pathname.includes('/admin/services/spss')) {
+      return { title: 'Monitoring Praktek SPSS', category: 'LAYANAN & LABORATORIUM' };
+    }
+    if (pathname.includes('/admin/nvivo') || pathname.includes('/admin/services/nvivo')) {
+      return { title: 'Monitoring Praktek NVivo', category: 'LAYANAN & LABORATORIUM' };
+    }
+    if (pathname.includes('/admin/policy-brief') || pathname.includes('/admin/services/policy-brief')) {
+      return { title: 'Ringkasan Kebijakan & Policy Brief', category: 'LAYANAN & LABORATORIUM' };
+    }
+    if (pathname.includes('/admin/services/competency')) {
+      return { title: 'Pusat Layanan Kompetensi', category: 'LAYANAN & LABORATORIUM' };
+    }
+    if (
+      pathname.includes('/admin/activity-log') ||
+      pathname.includes('/admin/notifications')
+    ) {
+      return { title: 'Log Jejak Audit & Notifikasi', category: 'TATA KELOLA & SISTEM' };
+    }
+    if (pathname.includes('/admin/users')) {
+      return { title: 'Kelola Akun Pengguna', category: 'TATA KELOLA & SISTEM' };
+    }
+    if (pathname.includes('/admin/settings')) {
+      return { title: 'Pengaturan Sistem & Server', category: 'TATA KELOLA & SISTEM' };
+    }
+    return { title: 'Panel Administrasi', category: 'SISTEM' };
   };
+
+  const pageMeta = getPageMeta(location.pathname);
 
   return (
     <div className="min-h-screen bg-[#faf9fc] text-[#24212b] flex">
@@ -48,7 +94,8 @@ export const AdminLayout: React.FC = () => {
         }`}
       >
         <AdminHeader
-          title={getPageTitle(location.pathname)}
+          title={pageMeta.title}
+          category={pageMeta.category}
           sidebarOpen={sidebarOpen}
           onToggleSidebar={toggleSidebar}
         />
@@ -57,12 +104,12 @@ export const AdminLayout: React.FC = () => {
         </main>
         <footer className="mt-auto py-3 px-6 md:px-8 border-t border-[#e6e1eb] bg-white text-[11px] text-[#8e859b] flex flex-col sm:flex-row items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-[#583682]">CAT GOVERNANCE</span>
+            <span className="font-semibold text-[#583682]">LOGIC: Leadership, Governance, Innovation, & Connectifity</span>
             <span className="text-[#dcd6e5]">·</span>
             <span>Panel Administrasi FIA Universitas Madura</span>
           </div>
           <div>
-            <span>Versi 2.4</span>
+            <span>Versi 2.4 Enterprise Hub</span>
           </div>
         </footer>
       </div>

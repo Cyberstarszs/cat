@@ -72,6 +72,7 @@ describe('Audit Completion: Endpoints & Business Logic Validation', () => {
       `SELECT q.id AS question_id, qv.id AS version_id
        FROM questions q
        JOIN question_versions qv ON qv.id = q.current_version_id
+       WHERE q.deleted_at IS NULL
        LIMIT 1;`
     );
     if (qv.length > 0) {

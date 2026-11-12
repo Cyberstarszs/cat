@@ -36,6 +36,7 @@ const eventSchema = z.object({
   event_type: z.string().min(1).max(30),
   client_time: z.string().optional().nullable(),
   detail: z.record(z.string(), z.any()).optional().nullable(),
+  payload: z.record(z.string(), z.any()).optional().nullable(),
 });
 
 export const attemptRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => {
@@ -213,8 +214,8 @@ export const attemptRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
         throw new AppError('VALIDATION_FAILED', 'Format peristiwa integritas salah', parse.error.format());
       }
 
-      const { event_type, client_time, detail } = parse.data;
-      const result = await recordAttemptEvent(id, event_type, client_time, detail, request.user!.id);
+      const { event_type, client_time, detail, payload } = parse.data;
+      const result = await recordAttemptEvent(id, event_type, client_time, detail || payload, request.user!.id);
 
       return reply.status(201).send({ success: true, event: result });
     },

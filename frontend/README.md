@@ -1,7 +1,7 @@
-# CAT GOVERNANCE - Frontend Application
+# LOGIC: Leadership, Governance, Innovation, & Connectifity - Frontend Application
 Sistem Uji Kompetensi Mahasiswa Fakultas Ilmu Administrasi (FIA)
 
-Frontend antarmuka pengguna berbasis **React 19, Vite, TypeScript, dan Tailwind CSS v4** yang terintegrasi penuh (*pixel-faithful*) dengan desain Figma dan API backend CAT GOVERNANCE.
+Frontend antarmuka pengguna berbasis **React 19, Vite, TypeScript, dan Tailwind CSS v4** yang terintegrasi penuh (*pixel-faithful*) dengan desain Figma dan API backend LOGIC: Leadership, Governance, Innovation, & Connectifity.
 
 ---
 
@@ -31,7 +31,7 @@ frontend/
 ├── vite.config.ts              # Konfigurasi Vite + React + Tailwind v4 + Proxy API
 ├── .env & .env.example         # Variabel lingkungan URL backend
 └── src/
-    ├── assets/                 # Logo resmi CAT GOVERNANCE
+    ├── assets/                 # Logo resmi LOGIC: Leadership, Governance, Innovation, & Connectifity
     ├── styles/                 # index.css (Design tokens, utilitas shadow, scrollbar)
     ├── types/                  # Kontrak tipe TypeScript seragam dengan backend
     ├── services/               # Client API terpusat (Axios + modular service calls)

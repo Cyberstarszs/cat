@@ -80,13 +80,13 @@ export async function generateSessionCredentialsPDF(
     doc.on('end', () => resolve(Buffer.concat(buffers)));
     doc.on('error', (err) => reject(err));
 
-    // Layout Grid: 2 Kolom x 3 Baris = 6 Kartu per halaman A4
-    const cardWidth = 255;
-    const cardHeight = 238;
-    const startX = 30;
-    const startY = 30;
-    const gapX = 25;
-    const gapY = 25;
+    // Layout Grid Minimalis & Presisi: 2 Kolom x 3 Baris = 6 Kartu per halaman A4
+    const cardWidth = 254;
+    const cardHeight = 244;
+    const startX = 28;
+    const startY = 26;
+    const gapX = 31;
+    const gapY = 16;
     const cardsPerPage = 6;
 
     participants.forEach((student, index) => {
@@ -102,100 +102,124 @@ export async function generateSessionCredentialsPDF(
       const x = startX + col * (cardWidth + gapX);
       const y = startY + row * (cardHeight + gapY);
 
-      // 1. Border luar bergaris putus-putus rapi untuk panduan gunting / potong
+      // 1. Garis Panduan Potong / Gunting (Dotted subtle cut guide)
       doc.save();
-      doc.dash(4, { space: 3 });
-      doc.lineWidth(0.8);
-      doc.strokeColor('#a59eb2');
+      doc.dash(3, { space: 3 });
+      doc.lineWidth(0.6);
+      doc.strokeColor('#cbd5e1');
       doc.rect(x, y, cardWidth, cardHeight).stroke();
       doc.restore();
 
-      // 2. Background kartu
+      // 2. Background kartu putih bersih
       doc.rect(x + 1, y + 1, cardWidth - 2, cardHeight - 2).fillColor('#ffffff').fill();
 
-      // 3. Header kartu ungu elegan FIA UNIRA
-      doc.rect(x + 1, y + 1, cardWidth - 2, 44).fillColor('#583682').fill();
+      // 3. Garis aksen ungu elegan FIA UNIRA di puncak kartu
+      doc.rect(x + 1, y + 1, cardWidth - 2, 4).fillColor('#583682').fill();
 
-      // Judul Header
-      doc.fillColor('#ffffff')
+      // Header Institusi Minimalis & Profesional
+      doc.fillColor('#64748b')
         .font('Helvetica-Bold')
-        .fontSize(9.5)
-        .text('KARTU LOGIN PESERTA UJIAN', x + 8, y + 7, { width: cardWidth - 16, align: 'center' });
-
-      doc.font('Helvetica')
-        .fontSize(7.5)
-        .fillColor('#e6dcf3')
-        .text('FAKULTAS ILMU ADMINISTRASI - UNIVERSITAS MADURA', x + 8, y + 20, { width: cardWidth - 16, align: 'center' });
-
-      doc.font('Helvetica-Bold')
-        .fontSize(7)
-        .fillColor('#f9f638')
-        .text(`${session.code} • ${session.name}`, x + 8, y + 31, { width: cardWidth - 16, align: 'center', ellipsis: true });
-
-      // 4. Data Peserta
-      const bodyY = y + 52;
-
-      // NIM / No. Peserta
-      doc.fillColor('#595562')
-        .font('Helvetica')
-        .fontSize(7.5)
-        .text('NIM / NO. PESERTA :', x + 12, bodyY);
-
-      doc.fillColor('#583682')
-        .font('Helvetica-Bold')
-        .fontSize(12)
-        .text(student.identifier, x + 12, bodyY + 11);
-
-      // Nama Peserta
-      doc.fillColor('#595562')
-        .font('Helvetica')
-        .fontSize(7.5)
-        .text('NAMA PESERTA :', x + 12, bodyY + 29);
-
-      doc.fillColor('#24212b')
-        .font('Helvetica-Bold')
-        .fontSize(10.5)
-        .text(student.full_name, x + 12, bodyY + 39, { width: cardWidth - 24, height: 14, ellipsis: true });
-
-      // Institusi / Program Studi
-      doc.fillColor('#595562')
-        .font('Helvetica')
-        .fontSize(7.5)
-        .text(`INSTANSI / PRODI : ${student.institution || (student.role === 'umum' ? 'Umum' : 'ADMINISTRASI PUBLIK')}`, x + 12, bodyY + 56, {
-          width: cardWidth - 24,
-          ellipsis: true,
+        .fontSize(6.5)
+        .text('UNIVERSITAS MADURA  •  FAKULTAS ILMU ADMINISTRASI', x + 10, y + 9, {
+          width: cardWidth - 20,
+          align: 'left',
+          characterSpacing: 0.5,
         });
 
-      // 5. Kotak Kata Sandi / Password Highlight Box
-      const passBoxY = bodyY + 72;
-      doc.rect(x + 10, passBoxY, cardWidth - 20, 50)
-        .fillColor('#f6f3fa')
-        .strokeColor('#cfc2df')
-        .lineWidth(1)
+      doc.fillColor('#1e293b')
+        .font('Helvetica-Bold')
+        .fontSize(10)
+        .text('KARTU LOGIN PESERTA UJIAN', x + 10, y + 19, { width: cardWidth - 20 });
+
+      // Badge Sesi & Ruang Lab
+      doc.rect(x + 10, y + 33, cardWidth - 20, 15)
+        .fillColor('#f8f6fc')
+        .strokeColor('#e9d5ff')
+        .lineWidth(0.5)
         .fillAndStroke();
 
+      const sessionPillText = `${session.code}  |  ${session.name}  |  Lab Komputer FIA`;
       doc.fillColor('#583682')
         .font('Helvetica-Bold')
-        .fontSize(7.5)
-        .text('KATA SANDI / PASSWORD LOGIN :', x + 16, passBoxY + 6);
+        .fontSize(6.5)
+        .text(sessionPillText, x + 14, y + 37, { width: cardWidth - 28, ellipsis: true });
+
+      // Hairline pembatas halus
+      doc.strokeColor('#f1f5f9').lineWidth(0.6).moveTo(x + 10, y + 54).lineTo(x + cardWidth - 10, y + 54).stroke();
+
+      // 4. Data Peserta
+      let currentY = y + 59;
+
+      // Nama Lengkap Peserta
+      doc.fillColor('#64748b').font('Helvetica').fontSize(6.5).text('NAMA PESERTA', x + 10, currentY);
+      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.5).text(student.full_name, x + 10, currentY + 9, {
+        width: cardWidth - 20,
+        height: 11,
+        ellipsis: true,
+      });
+
+      // NIM / Username & Email (Bersebelahan rapi)
+      currentY += 23;
+      doc.fillColor('#64748b').font('Helvetica').fontSize(6.5).text('NIM / USERNAME LOGIN', x + 10, currentY);
+      doc.fillColor('#583682').font('Courier-Bold').fontSize(10).text(student.identifier, x + 10, currentY + 8);
+
+      const emailLabelX = x + 115;
+      doc.fillColor('#64748b').font('Helvetica').fontSize(6.5).text('EMAIL TERDAFTAR', emailLabelX, currentY);
+      doc.fillColor('#334155').font('Helvetica').fontSize(7.5).text(student.email || '-', emailLabelX, currentY + 9, {
+        width: cardWidth - 125,
+        ellipsis: true,
+      });
+
+      // Jadwal Pelaksanaan Ujian
+      currentY += 23;
+      doc.fillColor('#64748b').font('Helvetica').fontSize(6.5).text('JADWAL PELAKSANAAN SESI', x + 10, currentY);
+      doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(7.5).text(scheduleText, x + 10, currentY + 8, {
+        width: cardWidth - 20,
+        ellipsis: true,
+      });
+
+      // 5. Kotak Kata Sandi / Password Highlight Box (Minimalis & Kontras Tinggi)
+      const passBoxY = currentY + 22;
+      doc.rect(x + 10, passBoxY, cardWidth - 20, 48)
+        .fillColor('#f8fafc')
+        .strokeColor('#cbd5e1')
+        .lineWidth(0.8)
+        .fillAndStroke();
+
+      doc.fillColor('#475569')
+        .font('Helvetica-Bold')
+        .fontSize(6.5)
+        .text('KATA SANDI / PASSWORD LOGIN', x + 14, passBoxY + 5, {
+          width: cardWidth - 28,
+          align: 'center',
+          characterSpacing: 0.5,
+        });
 
       const displayPassword = student.initial_password || '123456';
-      doc.fillColor('#24212b')
-        .font('Helvetica-Bold')
-        .fontSize(17)
-        .text(displayPassword, x + 16, passBoxY + 18, {
+      doc.fillColor('#1e1b4b')
+        .font('Courier-Bold')
+        .fontSize(16)
+        .text(displayPassword, x + 14, passBoxY + 16, {
           characterSpacing: 4,
-          width: cardWidth - 32,
+          width: cardWidth - 28,
           align: 'center',
         });
 
-      // 6. Footer Kartu
-      const footerY = y + cardHeight - 24;
-      doc.fillColor('#716c7a')
+      doc.fillColor('#94a3b8')
+        .font('Helvetica')
+        .fontSize(6)
+        .text('Rahasiakan sandi ini. Digunakan untuk login pada ujian.', x + 14, passBoxY + 36, {
+          width: cardWidth - 28,
+          align: 'center',
+        });
+
+      // 6. Footer Kartu (URL & Panduan)
+      const footerY = y + cardHeight - 16;
+      doc.fillColor('#64748b')
         .font('Helvetica')
         .fontSize(6.5)
-        .text(`Tautan: ${loginUrl}  |  Gunting sesuai garis putus-putus`, x + 8, footerY, {
-          width: cardWidth - 16,
+        .text(`Portal: ${loginUrl}   |   Gunting kartu ini & bawa saat ujian`, x + 10, footerY, {
+          width: cardWidth - 20,
           align: 'center',
         });
     });
@@ -356,7 +380,7 @@ export async function generateSessionBapPDFBuffer(
     drawRow(infoY + 16, 'Kode & Nama Sesi', `${session.code} - ${session.name}`);
     drawRow(infoY + 32, 'Waktu Pelaksanaan', `${formatHourWib(session.starts_at)} s/d ${formatHourWib(session.ends_at)}`);
     drawRow(infoY + 48, 'Alokasi Durasi Ujian', `${session.duration_minutes} Menit (${session.question_count} Butir Soal)`);
-    drawRow(infoY + 64, 'Passing Grade Kelulusan', `${session.passing_score} / 100`);
+    drawRow(infoY + 64, 'Standar Kelulusan', 'Otomatis Bersertifikat (Seluruh Peserta Selesai)');
 
     doc.y = infoY + 86;
     doc.moveDown(0.5);

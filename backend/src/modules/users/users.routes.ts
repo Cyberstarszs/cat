@@ -57,43 +57,55 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
       offset?: string;
     };
 
-    const limit = Math.min(Math.max(parseInt(query.limit || '25', 10), 1), 100);
+    const limit = Math.min(Math.max(parseInt(query.limit || '50', 10), 1), 500);
     const offset = Math.max(parseInt(query.offset || '0', 10), 0);
 
-    const conditions: string[] = ['deleted_at IS NULL'];
+    const conditions: string[] = ['u.deleted_at IS NULL'];
     const params: any[] = [];
     let paramIndex = 1;
 
     if (query.role) {
-      conditions.push(`role = $${paramIndex++}`);
-      params.push(query.role);
+      if (query.role === 'mahasiswa' || query.role === 'student') {
+        conditions.push(`(u.role = 'mahasiswa' OR u.role = 'student')`);
+      } else {
+        conditions.push(`u.role = $${paramIndex++}`);
+        params.push(query.role);
+      }
     }
 
     if (query.status) {
-      conditions.push(`status = $${paramIndex++}`);
+      conditions.push(`u.status = $${paramIndex++}`);
       params.push(query.status);
     }
 
-    if (query.search) {
-      conditions.push(`lower(email) LIKE $${paramIndex++}`);
-      params.push(`%${query.search.toLowerCase()}%`);
+    if (query.search && query.search.trim()) {
+      conditions.push(
+        `(lower(u.email) LIKE $${paramIndex} OR lower(COALESCE(sp.full_name, '')) LIKE $${paramIndex} OR lower(COALESCE(sp.identifier, '')) LIKE $${paramIndex})`
+      );
+      params.push(`%${query.search.toLowerCase().trim()}%`);
+      paramIndex++;
     }
 
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const countRes = await pool.query(
-      `SELECT COUNT(*) AS total FROM users ${whereClause};`,
+      `SELECT COUNT(*) AS total 
+       FROM users u 
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id 
+       ${whereClause};`,
       params
     );
     const total = parseInt(countRes.rows[0].total, 10);
 
     const dataQuery = `
       SELECT 
-        id, email, role, status, must_change_password,
-        failed_login_count, locked_until, last_login_at, created_at, updated_at
-      FROM users
+        u.id, u.email, u.role, u.status, u.must_change_password,
+        u.failed_login_count, u.locked_until, u.last_login_at, u.created_at, u.updated_at,
+        sp.full_name, sp.identifier, sp.institution, sp.phone
+      FROM users u
+      LEFT JOIN student_profiles sp ON sp.user_id = u.id
       ${whereClause}
-      ORDER BY created_at DESC
+      ORDER BY u.created_at DESC
       LIMIT $${paramIndex++} OFFSET $${paramIndex++};
     `;
     params.push(limit, offset);
@@ -168,6 +180,17 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
       }
     }
 
+    if (email) {
+      // Cek duplikasi email pada user lain
+      const dupCheck = await pool.query(
+        `SELECT id FROM users WHERE lower(email) = lower($1) AND id != $2 AND deleted_at IS NULL;`,
+        [email.trim(), id]
+      );
+      if (dupCheck.rows.length > 0) {
+        throw new AppError('DUPLICATE_KEY', 'Email sudah digunakan oleh akun lain.');
+      }
+    }
+
     const updates: string[] = ['updated_at = now()'];
     const params: any[] = [];
     let paramIndex = 1;
@@ -193,6 +216,11 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
     const { rows } = await pool.query(query, params);
     if (rows.length === 0) {
       throw new AppError('NOT_FOUND');
+    }
+
+    // Cabut seluruh sesi aktif jika akun ditangguhkan (defense-in-depth)
+    if (status === 'suspended') {
+      await pool.query(`UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1;`, [id]);
     }
 
     await logAudit({
@@ -287,6 +315,19 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
     return reply.send({ data: rows.map((r: any) => r.institution) });
   });
 
+  // GET /students/cohorts (Angkatan mahasiswa dari 4 digit awal NIM)
+  fastify.get('/students/cohorts', async (_request, reply) => {
+    const { rows } = await pool.query(
+      `SELECT DISTINCT LEFT(sp.identifier, 4) AS cohort
+       FROM student_profiles sp
+       JOIN users u ON u.id = sp.user_id
+       WHERE u.deleted_at IS NULL
+         AND sp.identifier ~ '^[0-9]{4}'
+       ORDER BY cohort DESC;`
+    );
+    return reply.send({ data: rows.map((r: any) => r.cohort) });
+  });
+
   // GET /students (FR-U01)
   fastify.get('/students', async (request, reply) => {
     const query = request.query as {
@@ -295,6 +336,8 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
       limit?: string;
       offset?: string;
       role?: string;
+      cohort?: string;
+      angkatan?: string;
     };
 
     const limit = Math.min(Math.max(parseInt(query.limit || '10', 10), 1), 100);
@@ -314,6 +357,12 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
     if (query.institution && query.institution.trim()) {
       conditions.push(`sp.institution ILIKE $${paramIndex++}`);
       params.push(`%${query.institution.trim()}%`);
+    }
+
+    const cohort = (query.cohort || query.angkatan)?.trim();
+    if (cohort && cohort !== 'all') {
+      conditions.push(`LEFT(sp.identifier, 4) = $${paramIndex++}`);
+      params.push(cohort);
     }
 
     if (query.search && query.search.trim()) {

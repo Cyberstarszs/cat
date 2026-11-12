@@ -1,7 +1,7 @@
 {
   "name": "governance-root",
   "version": "1.0.0",
-  "description": "CAT GOVERNANCE - FIA Competency Testing System",
+  "description": "LOGIC: Leadership, Governance, Innovation, & Connectifity - FIA Competency Testing System",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:backend": "npm --prefix backend run dev",

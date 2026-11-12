@@ -38,7 +38,7 @@ export const resultRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
       offset?: string;
     };
 
-    const limit = Math.min(Math.max(parseInt(query.limit || '25', 10), 1), 100);
+    const limit = Math.min(Math.max(parseInt(query.limit || '50', 10), 1), 500);
     const offset = Math.max(parseInt(query.offset || '0', 10), 0);
 
     const conditions: string[] = [];
@@ -123,10 +123,10 @@ export const resultRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
          FROM results r
          JOIN attempts a ON a.id = r.attempt_id
          JOIN session_enrollments se ON se.id = a.enrollment_id
-         WHERE se.student_id = $1 AND r.status IN ('published', 'pending_publication')
+         WHERE se.student_id = $1 AND (r.status = 'published' OR $2 = 'admin')
          ORDER BY COALESCE(r.published_at, r.graded_at) DESC
          LIMIT 1;`,
-        [user.id]
+        [user.id, user.role]
       );
 
       if (rows.length === 0) {

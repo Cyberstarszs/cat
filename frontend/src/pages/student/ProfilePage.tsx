@@ -6,7 +6,7 @@ import { authService } from '../../services';
 import { Card } from '../../components/ui/Card';
 import { Input } from '../../components/ui/Input';
 import { Button } from '../../components/ui/Button';
-import { User, Phone, Building, KeyRound, CheckCircle2 } from 'lucide-react';
+import { User, Phone, Building, CheckCircle2 } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
   const { user, profile, refreshProfile } = useAuth();
@@ -61,8 +61,7 @@ export const ProfilePage: React.FC = () => {
       <div className="grid grid-cols-1 gap-8">
         {/* Profile Card */}
         <Card hasShadow>
-          <h3 className="font-display font-bold text-base text-[#24212b] mb-4 pb-3 border-b border-[#e6e1eb] flex items-center gap-2">
-            <User className="w-4 h-4 text-[#583682]" />
+          <h3 className="font-display font-bold text-base text-[#24212b] mb-4 pb-3 border-b border-[#e6e1eb]">
             Data Pribadi
           </h3>
 
@@ -117,7 +116,7 @@ export const ProfilePage: React.FC = () => {
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Nama lengkap"
+              placeholder="Nama"
             />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -125,14 +124,14 @@ export const ProfilePage: React.FC = () => {
                 label="Nomor Telepon / WhatsApp"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Nomor telepon"
+                placeholder="Telepon"
                 leftIcon={<Phone className="w-4 h-4 text-gray-400" />}
               />
               <Input
                 label="Instansi / Asal"
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
-                placeholder="Prodi atau instansi"
+                placeholder="Instansi"
                 leftIcon={<Building className="w-4 h-4 text-gray-400" />}
               />
             </div>
@@ -147,8 +146,7 @@ export const ProfilePage: React.FC = () => {
 
         {/* Security & Password Info Card */}
         <Card hasShadow>
-          <h3 className="font-display font-bold text-base text-[#24212b] mb-3 pb-3 border-b border-[#e6e1eb] flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-[#583682]" />
+          <h3 className="font-display font-bold text-base text-[#24212b] mb-3 pb-3 border-b border-[#e6e1eb]">
             Keamanan Akun
           </h3>
           <div className="p-4 bg-[#faf9fc] rounded border border-[#e6e1eb] text-xs text-[#595562] leading-relaxed space-y-2">

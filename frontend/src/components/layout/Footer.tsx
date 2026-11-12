@@ -29,7 +29,7 @@ export const Footer: React.FC<FooterProps> = ({ minimal = false }) => {
       <footer className="mt-auto py-3.5 px-6 border-t border-[#e6e1eb] bg-white text-xs text-[#595562]">
         <div className="max-w-[1280px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-bold text-[#583682]">CAT GOVERNANCE</span>
+            <span className="font-bold text-[#583682]">LOGIC: Leadership, Governance, Innovation, & Connectifity</span>
             <span className="text-[#dcd6e5]">•</span>
             <span>Fakultas Ilmu Administrasi Universitas Madura</span>
           </div>
@@ -51,7 +51,7 @@ export const Footer: React.FC<FooterProps> = ({ minimal = false }) => {
             <img
               className="brand__logo"
               src={logoImg}
-              alt="CAT Governance FIA Universitas Madura"
+              alt="LOGIC FIA Universitas Madura"
             />
           </div>
           <p>
@@ -132,7 +132,7 @@ export const Footer: React.FC<FooterProps> = ({ minimal = false }) => {
       {/* Baris Bawah: Hak Cipta */}
       <div className="site-footer__bottom">
         <small>
-          © 2026 CAT GOVERNANCE · Fakultas Ilmu Administrasi, Universitas Madura. Seluruh hak cipta dilindungi undang-undang.
+          © 2026 LOGIC: Leadership, Governance, Innovation, & Connectifity · Fakultas Ilmu Administrasi, Universitas Madura. Seluruh hak cipta dilindungi undang-undang.
         </small>
       </div>
     </footer>

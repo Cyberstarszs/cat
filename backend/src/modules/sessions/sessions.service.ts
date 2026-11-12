@@ -4,6 +4,7 @@ import { hashPassword, comparePassword } from '../../lib/hash.js';
 import { logAudit } from '../audit/audit.service.js';
 import { validateQuestionPoolSufficiency } from '../exams/exams.service.js';
 import { CONSTANTS } from '../../config/constants.js';
+import { queueSessionCredentialsBatch } from '../email/email.service.js';
 
 export interface CreateSessionInput {
   exam_id: string;
@@ -13,7 +14,7 @@ export interface CreateSessionInput {
   ends_at: string;
   capacity?: number | null;
   access_code?: string | null;
-  question_year?: number | null;
+  question_year?: string | number | null;
 }
 
 export async function createSession(data: CreateSessionInput, actorId: string, ipAddress?: string) {
@@ -61,7 +62,7 @@ export async function createSession(data: CreateSessionInput, actorId: string, i
       endsAt.toISOString(),
       data.capacity ? parseInt(String(data.capacity), 10) : 27,
       accessCodeHash,
-      data.question_year ? parseInt(String(data.question_year), 10) : null,
+      data.question_year ? String(data.question_year).trim() : null,
       actorId,
     ]
   );
@@ -400,6 +401,9 @@ export async function enrollStudents(
          SELECT $1, unnest($2::uuid[]), $3;`,
         [sessionId, studentIdsToEnroll, adminActorId]
       );
+
+      // Otomatis masukkan akun kredensial & jadwal sesi ke antrean email outbox (anti-spam)
+      await queueSessionCredentialsBatch(sessionId, studentIdsToEnroll, client);
     }
 
     await logAudit(
@@ -1186,6 +1190,56 @@ export async function getCandidateStudents(sessionId: string): Promise<Candidate
       ineligible_count,
     },
   };
+}
+
+export async function resendSessionCredentials(
+  sessionId: string,
+  targetStudentId?: string,
+  actorId?: string,
+  ipAddress?: string
+): Promise<{ count: number }> {
+  // Check session exists
+  const sess = await pool.query('SELECT id, name, code FROM exam_sessions WHERE id = $1;', [sessionId]);
+  if (sess.rows.length === 0) throw new AppError('NOT_FOUND', 'Sesi ujian tidak ditemukan');
+
+  let studentIds: string[] = [];
+  if (targetStudentId) {
+    const enr = await pool.query(
+      'SELECT student_id FROM session_enrollments WHERE session_id = $1 AND student_id = $2;',
+      [sessionId, targetStudentId]
+    );
+    if (enr.rows.length === 0) {
+      throw new AppError('NOT_FOUND', 'Peserta tidak terdaftar pada sesi ini');
+    }
+    studentIds = [targetStudentId];
+  } else {
+    const enrs = await pool.query(
+      'SELECT student_id FROM session_enrollments WHERE session_id = $1;',
+      [sessionId]
+    );
+    studentIds = enrs.rows.map((r: any) => r.student_id);
+  }
+
+  if (studentIds.length === 0) {
+    return { count: 0 };
+  }
+
+  const count = await queueSessionCredentialsBatch(sessionId, studentIds);
+
+  if (actorId) {
+    await logAudit({
+      actorId,
+      actorRole: 'admin',
+      action: 'sessions.resend_credentials_email',
+      entityType: 'exam_sessions',
+      entityId: sessionId,
+      reason: `Resent credentials email to ${count} students in session ${sess.rows[0].code}`,
+      afterData: { count, session_code: sess.rows[0].code },
+      ipAddress,
+    });
+  }
+
+  return { count };
 }
 
 

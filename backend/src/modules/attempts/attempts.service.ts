@@ -52,8 +52,7 @@ export async function startExamAttempt(
       throw new AppError('SESSION_NOT_OPEN', 'Sesi ujian telah dibatalkan.');
     }
     if (s.status === 'draft') {
-      await client.query(`UPDATE exam_sessions SET status = 'published', updated_at = now() WHERE id = $1;`, [sessionId]);
-      s.status = 'published';
+      throw new AppError('SESSION_NOT_OPEN', 'Sesi ujian masih berstatus draf dan belum dipublikasikan oleh panitia.');
     }
 
     // Cek jadwal jendela mulai (BR-03)
@@ -65,17 +64,13 @@ export async function startExamAttempt(
 
     // Cek SESSION_ENDING_SOON: jika sisa waktu sesi kurang dari durasi ujian
     const sessionDurationMinutes = Math.max(1, Math.round((endsAt.getTime() - startsAt.getTime()) / (60 * 1000)));
-    const effectiveDurationMinutes = sessionDurationMinutes || s.duration_minutes || 90;
+    const effectiveDurationMinutes = s.duration_minutes || sessionDurationMinutes || 90;
     const remainingSessionSeconds = Math.floor((endsAt.getTime() - serverNow.getTime()) / 1000);
-    const requiredSeconds = effectiveDurationMinutes * 60;
-    if (remainingSessionSeconds < requiredSeconds) {
-      // Menurut SRS, jika terlambat, sisa waktu disesuaikan atau jika terlalu mepet (SESSION_ENDING_SOON)
-      if (remainingSessionSeconds <= 5 * 60) {
-        throw new AppError(
-          'SESSION_ENDING_SOON',
-          'Sisa waktu sesi kurang dari 5 menit. Anda tidak dapat memulai ujian.'
-        );
-      }
+    if (remainingSessionSeconds <= 5 * 60) {
+      throw new AppError(
+        'SESSION_ENDING_SOON',
+        'Sisa waktu sesi kurang dari 5 menit. Anda tidak dapat memulai ujian.'
+      );
     }
 
     // Cek access_code_hash jika sesi memiliki kode akses
@@ -98,7 +93,7 @@ export async function startExamAttempt(
     if (existingAttempt.length > 0) {
       const att = existingAttempt[0];
       if (att.status === 'in_progress') {
-        // Return existing attempt resume
+        // Return existing attempt resume cleanly with COMMIT to release locks
         await client.query('COMMIT;');
         return {
           attempt_id: att.id,
@@ -186,7 +181,7 @@ export async function startExamAttempt(
 
     // Snapshot soal dari aturan komposisi (INV-04)
     const { rows: rules } = await client.query(
-      `SELECT category_id, difficulty, question_count FROM exam_question_rules WHERE exam_id = $1;`,
+      `SELECT category_id, difficulty, question_count, selected_question_ids FROM exam_question_rules WHERE exam_id = $1;`,
       [s.exam_id]
     );
 
@@ -197,51 +192,63 @@ export async function startExamAttempt(
         const alreadySelected = selectedQuestionVersions.map((q) => q.questionVersionId);
         const diffCond = rule.difficulty ? `AND qv.difficulty = ${rule.difficulty}` : '';
         const effectiveYear = s.exam_year || s.question_year || null;
-        const yearCond = effectiveYear ? `AND q.year = ${parseInt(effectiveYear, 10)}` : '';
-        const excludeCond = alreadySelected.length > 0 ? `AND qv.id <> ALL($3::uuid[])` : '';
-        const sampleQuery = `
-          SELECT qv.id AS question_version_id
-          FROM questions q
-          JOIN question_versions qv ON qv.id = q.current_version_id
-          WHERE q.category_id = $1 
-            AND q.status = 'active'
-            AND q.deleted_at IS NULL
-            ${diffCond}
-            ${yearCond}
-            ${excludeCond}
-          ORDER BY RANDOM()
-          LIMIT $2;
-        `;
-        const queryParams: any[] = [rule.category_id, rule.question_count];
-        if (alreadySelected.length > 0) {
-          queryParams.push(alreadySelected);
-        }
-        let { rows: sampled } = await client.query(sampleQuery, queryParams);
 
-        // Jika bank soal pada tahun spesifik kurang, lengkapi dari tahun lain yang tersedia di kategori & tingkat yang sama
-        if (sampled.length < rule.question_count && effectiveYear) {
-          const needed = rule.question_count - sampled.length;
-          const currentSelected = [...alreadySelected, ...sampled.map((q) => q.question_version_id)];
-          const fallbackParams: any[] = [rule.category_id, needed];
-          let fallbackExclude = '';
-          if (currentSelected.length > 0) {
-            fallbackExclude = `AND qv.id <> ALL($3::uuid[])`;
-            fallbackParams.push(currentSelected);
+        let sampled: Array<{ question_version_id: string }> = [];
+
+        // 1. Jika admin memilih soal secara spesifik untuk subtes ini
+        if (rule.selected_question_ids && Array.isArray(rule.selected_question_ids) && rule.selected_question_ids.length > 0) {
+          const specificExclude = alreadySelected.length > 0 ? `AND qv.id <> ALL($2::uuid[])` : '';
+          const specificQuery = `
+            SELECT qv.id AS question_version_id
+            FROM questions q
+            JOIN question_versions qv ON qv.id = q.current_version_id
+            WHERE q.id = ANY($1::uuid[])
+              AND q.status = 'active'
+              AND q.deleted_at IS NULL
+              ${specificExclude};
+          `;
+          const specificParams: any[] = [rule.selected_question_ids];
+          if (alreadySelected.length > 0) {
+            specificParams.push(alreadySelected);
           }
-          const { rows: fallbackSampled } = await client.query(
-            `SELECT qv.id AS question_version_id
-             FROM questions q
-             JOIN question_versions qv ON qv.id = q.current_version_id
-             WHERE q.category_id = $1 
-               AND q.status = 'active'
-               AND q.deleted_at IS NULL
-               ${diffCond}
-               ${fallbackExclude}
-             ORDER BY RANDOM()
-             LIMIT $2;`,
-            fallbackParams
-          );
-          sampled = [...sampled, ...fallbackSampled];
+          const { rows: specificRows } = await client.query(specificQuery, specificParams);
+          sampled = specificRows.slice(0, rule.question_count);
+        }
+
+        // 2. Default/Fallback: Jika tidak ada pilihan manual atau jumlahnya belum mencukupi question_count,
+        // ditarik otomatis oleh sistem secara acak (dynamic random pool)
+        if (sampled.length < rule.question_count) {
+          const needed = rule.question_count - sampled.length;
+          const currentExcluded = [
+            ...alreadySelected,
+            ...sampled.map((q) => q.question_version_id),
+          ];
+          const queryParams: any[] = [rule.category_id, needed];
+          let yearCond = '';
+          if (effectiveYear) {
+            queryParams.push(String(effectiveYear).trim());
+            yearCond = `AND q.year = $${queryParams.length}`;
+          }
+          let excludeCond = '';
+          if (currentExcluded.length > 0) {
+            queryParams.push(currentExcluded);
+            excludeCond = `AND qv.id <> ALL($${queryParams.length}::uuid[])`;
+          }
+          const sampleQuery = `
+            SELECT qv.id AS question_version_id
+            FROM questions q
+            JOIN question_versions qv ON qv.id = q.current_version_id
+            WHERE q.category_id = $1 
+              AND q.status = 'active'
+              AND q.deleted_at IS NULL
+              ${diffCond}
+              ${yearCond}
+              ${excludeCond}
+            ORDER BY RANDOM()
+            LIMIT $2;
+          `;
+          const { rows: autoSampled } = await client.query(sampleQuery, queryParams);
+          sampled = [...sampled, ...autoSampled];
         }
 
         if (sampled.length < rule.question_count) {
@@ -258,8 +265,13 @@ export async function startExamAttempt(
     } else {
       // Fallback jika belum ada aturan komposisi subtes: ambil soal aktif sesuai tahun sesi
       const effectiveYear = s.exam_year || s.question_year || null;
-      const yearCond = effectiveYear ? `AND q.year = ${parseInt(effectiveYear, 10)}` : '';
       const limitCount = s.question_count || 100;
+      const queryParams: any[] = [limitCount];
+      let yearCond = '';
+      if (effectiveYear) {
+        queryParams.push(String(effectiveYear).trim());
+        yearCond = `AND q.year = $${queryParams.length}`;
+      }
       let { rows: allQuestions } = await client.query(
         `SELECT qv.id AS question_version_id
          FROM questions q
@@ -269,7 +281,7 @@ export async function startExamAttempt(
            ${yearCond}
          ORDER BY RANDOM()
          LIMIT $1;`,
-        [limitCount]
+        queryParams
       );
 
       if (allQuestions.length < limitCount && effectiveYear) {
@@ -294,11 +306,12 @@ export async function startExamAttempt(
       }
     }
 
-    // Pastikan urutan soal SELALU diacak secara unik untuk setiap peserta (Fisher-Yates shuffle)
-    // Menjamin urutan soal berbeda untuk setiap peserta meskipun bersumber dari tahun/bank soal yang sama
-    for (let i = selectedQuestionVersions.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [selectedQuestionVersions[i], selectedQuestionVersions[j]] = [selectedQuestionVersions[j], selectedQuestionVersions[i]];
+    // Acak urutan butir soal sesuai konfigurasi paket ujian (default: true)
+    if (s.shuffle_questions !== false) {
+      for (let i = selectedQuestionVersions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [selectedQuestionVersions[i], selectedQuestionVersions[j]] = [selectedQuestionVersions[j], selectedQuestionVersions[i]];
+      }
     }
 
     // Pre-fetch seluruh opsi untuk semua butir soal terpilih dalam 1 kueri (eliminasi N+1 kueri di dalam transaksi)
@@ -328,10 +341,12 @@ export async function startExamAttempt(
       const opts = optionsByQv.get(qvId) || [];
       let optionIds = opts.map((o) => o.id);
 
-      // Acak urutan opsi A-E secara unik per peserta jika opsi ada
-      for (let i = optionIds.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [optionIds[i], optionIds[j]] = [optionIds[j], optionIds[i]];
+      // Acak urutan pilihan jawaban (A-E) sesuai konfigurasi paket ujian (default: true)
+      if (s.shuffle_options !== false) {
+        for (let i = optionIds.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [optionIds[i], optionIds[j]] = [optionIds[j], optionIds[i]];
+        }
       }
 
       aqPositions.push(pos + 1);
@@ -739,7 +754,8 @@ export async function submitExamAttempt(
       );
     }
 
-    const evaluated = evaluateScore(gradingItems, parseFloat(att.passing_score));
+    // Evaluasi skor murni tanpa ambang batas bawah (semua peserta lulus)
+    const evaluated = evaluateScore(gradingItems, 0);
 
     // Perbarui status attempt
     const newAttemptStatus = submitReason === 'timeout' ? 'auto_submitted' : 'submitted';
@@ -752,23 +768,40 @@ export async function submitExamAttempt(
       [newAttemptStatus, serverNow.toISOString(), submitReason, attemptId]
     );
 
-    // Masukkan ke tabel results (otomatis terbit/published karena ambang batas kelulusan sudah ditentukan di awal)
+    // Masukkan ke tabel results dengan status LANGSUNG 'published' (Nilai seketika muncul tanpa menunggu admin)
+    // Ambang batas bawah dihapus: seluruh peserta dinyatakan LULUS (passed = true)
     const { rows: resRows } = await client.query(
       `INSERT INTO results (
         attempt_id, raw_score, max_score, score, passing_score, passed, status, published_at, graded_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'published', now(), now())
+      ) VALUES ($1, $2, $3, $4, 0, true, 'published', now(), now())
       ON CONFLICT (attempt_id) DO UPDATE
-      SET raw_score = $2, max_score = $3, score = $4, passing_score = $5, passed = $6, status = 'published', published_at = COALESCE(results.published_at, now()), graded_at = now()
-      RETURNING id, score, passed;`,
+      SET raw_score = $2,
+          max_score = $3,
+          score = $4,
+          passing_score = 0,
+          passed = true,
+          status = 'published',
+          published_at = COALESCE(results.published_at, now()),
+          graded_at = now()
+      RETURNING id, score, passed, status;`,
       [
         attemptId,
         evaluated.rawScore,
         evaluated.maxScore,
         evaluated.score,
-        parseFloat(att.passing_score),
-        evaluated.passed,
       ]
     );
+
+    const resultId = resRows[0]?.id;
+
+    // Otomatis terbitkan sertifikat resmi seketika & jadwalkan pengiriman email
+    const { issueCertificateForResult } = await import('../certificates/certificates.service.js');
+    let cert: any = null;
+    try {
+      cert = await issueCertificateForResult(resultId, studentUserId || null, client, 'student');
+    } catch (certErr) {
+      console.warn('[SUBMIT] Penerbitan otomatis sertifikat:', certErr);
+    }
 
     // Audit log
     await logAudit(
@@ -782,7 +815,8 @@ export async function submitExamAttempt(
         afterData: {
           raw_score: evaluated.rawScore,
           score: evaluated.score,
-          passed: evaluated.passed,
+          passed: true,
+          certificate_id: cert?.id || null,
           submit_reason: submitReason,
         },
         ipAddress,
@@ -790,24 +824,15 @@ export async function submitExamAttempt(
       client
     );
 
-    // Jika peserta dinyatakan LULUS, terbitkan sertifikat dan antrekan email sertifikat ke email kampus
-    if (evaluated.passed && resRows[0]?.id) {
-      try {
-        const { issueCertificateForResult } = await import('../certificates/certificates.service.js');
-        await issueCertificateForResult(resRows[0].id, studentUserId || 'system', client);
-      } catch (certErr) {
-        console.error('[ATTEMPT_SUBMIT] Gagal menerbitkan sertifikat otomatis saat submit:', certErr);
-      }
-    }
-
     await client.query('COMMIT;');
 
     return {
       success: true,
       attempt_id: attemptId,
-      result_id: resRows[0]?.id || null,
+      result_id: resultId || null,
+      certificate_id: cert?.id || null,
       score: evaluated.score,
-      passed: evaluated.passed,
+      passed: true,
       status: newAttemptStatus,
       submitted_at: serverNow,
     };
@@ -841,6 +866,13 @@ export async function voidExamAttempt(
     if (rows.length === 0) {
       throw new AppError('NOT_FOUND', 'Percobaan tidak ditemukan atau sudah dibatalkan.');
     }
+
+    const enrollmentId = rows[0].enrollment_id;
+    // Kembalikan status kehadiran peserta ke 'registered' agar dapat dijadwalkan ulang / diuji kembali
+    await client.query(
+      `UPDATE session_enrollments SET status = 'registered' WHERE id = $1;`,
+      [enrollmentId]
+    );
 
     // Jika result sudah pernah dibuat, hapus appeals, certificates, lalu results agar tidak melanggar foreign key
     const { rows: resRows } = await client.query('SELECT id FROM results WHERE attempt_id = $1;', [attemptId]);

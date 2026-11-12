@@ -11,10 +11,16 @@ export interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
-  const { user, profile, isAuthenticated, logout } = useAuth();
+  const { user, profile, isAuthenticated, logout, refreshProfile } = useAuth();
   const { photoUrl } = useStudentPhoto(profile?.identifier, user?.role, profile?.institution);
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      refreshProfile().catch(() => {});
+    }
+  }, [isAuthenticated, refreshProfile]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
@@ -194,7 +200,19 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
       },
     ];
   } else {
-    // 3. PESERTA UJIAN (Mahasiswa / Umum)
+    // 3. PESERTA UJIAN (Mahasiswa default aktif, Umum butuh persetujuan admin)
+    const isMahasiswa =
+      user?.role !== 'umum' &&
+      !user?.student_profile?.identifier?.toUpperCase().startsWith('UMUM') &&
+      user?.student_profile?.institution?.toLowerCase() !== 'umum';
+
+    const canAccessSpss = user?.services_access
+      ? Boolean(user.services_access.spss)
+      : isMahasiswa;
+    const canAccessNvivo = user?.services_access
+      ? Boolean(user.services_access.nvivo)
+      : isMahasiswa;
+
     navItems = [
       {
         label: 'Dashboard',
@@ -222,6 +240,26 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
         icon: 'award',
         isActive: location.pathname.startsWith('/certificates') || location.pathname === '/certificate',
       },
+      ...(canAccessSpss
+        ? [
+            {
+              label: 'SPSS',
+              path: '/spss',
+              icon: 'chart' as IconName,
+              isActive: location.pathname.startsWith('/spss'),
+            },
+          ]
+        : []),
+      ...(canAccessNvivo
+        ? [
+            {
+              label: 'NVivo',
+              path: '/nvivo',
+              icon: 'file' as IconName,
+              isActive: location.pathname.startsWith('/nvivo'),
+            },
+          ]
+        : []),
     ];
   }
 
@@ -235,7 +273,7 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
           onClick={() => setMenuOpen(false)}
           aria-label={
             !isAuthenticated
-              ? 'Ke beranda CAT Governance FIA Universitas Madura'
+              ? 'Ke beranda LOGIC: Leadership, Governance, Innovation, & Connectifity FIA Universitas Madura'
               : user?.role === 'admin'
               ? 'Ke Dashboard Admin FIA'
               : 'Ke Dashboard Peserta Ujian FIA'
@@ -245,24 +283,9 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
             <img
               className="brand__logo"
               src={logoImg}
-              alt="CAT Governance FIA Universitas Madura"
+              alt="LOGIC: Leadership, Governance, Innovation, & Connectifity FIA Universitas Madura"
             />
           </div>
-          {!minimal && (
-            <>
-              <div className="brand__divider" aria-hidden="true" />
-              <div className="brand__meta">
-                <span className="brand__faculty">FIA UNIVERSITAS MADURA</span>
-                <span className="brand__tag">
-                  {user?.role === 'admin'
-                    ? 'Panel Administrator Sistem'
-                    : isAuthenticated
-                    ? 'Ruang Peserta Ujian Mandiri'
-                    : 'Sistem Ujian CAT Mandiri'}
-                </span>
-              </div>
-            </>
-          )}
         </Link>
 
         {/* Navigasi Utama Bagian Tengah (Adaptif Sesuai Role & Auth State) */}

@@ -12,6 +12,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { CardSkeleton, Skeleton } from '../../components/ui/Skeleton';
 import { EmptyState, ErrorAlert } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import {
   Plus,
   Eye,
@@ -42,7 +43,11 @@ export const AdminQuestionsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
-  const [availableYears, setAvailableYears] = useState<number[]>([]);
+  const [availableYears, setAvailableYears] = useState<string[]>([]);
+
+  // Pagination for questions table
+  const [questionsPage, setQuestionsPage] = useState(1);
+  const [questionsPageSize, setQuestionsPageSize] = useState(10);
   // Tab Terpadu: 'library' (Pustaka Soal) vs 'import' (Fitur Impor Soal)
   const tabQuery = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<'library' | 'import'>(
@@ -63,14 +68,14 @@ export const AdminQuestionsPage: React.FC = () => {
     if (tab === 'import') {
       setSearchParams({ tab: 'import' });
     } else {
-      setSearchParams(selectedYear ? { year: String(selectedYear) } : {});
+      setSearchParams(selectedYear ? { year: selectedYear } : {});
     }
   };
 
   // Selected Year for card drill-down navigation
   const yearQuery = searchParams.get('year');
-  const [selectedYear, setSelectedYear] = useState<number | null>(
-    yearQuery ? parseInt(yearQuery, 10) : null
+  const [selectedYear, setSelectedYear] = useState<string | null>(
+    yearQuery ? yearQuery.trim() : null
   );
 
   // Bulk Selection & Deletion State
@@ -79,18 +84,22 @@ export const AdminQuestionsPage: React.FC = () => {
 
   useEffect(() => {
     const q = searchParams.get('year');
-    if (q) {
-      const parsed = parseInt(q, 10);
-      if (!isNaN(parsed)) setSelectedYear(parsed);
+    if (q && q.trim()) {
+      setSelectedYear(q.trim());
     } else {
       setSelectedYear(null);
     }
   }, [searchParams]);
 
-  const handleSelectYear = (yr: number) => {
-    setSelectedYear(yr);
+  useEffect(() => {
+    setQuestionsPage(1);
+  }, [search, selectedCategoryFilter, selectedYear]);
+
+  const handleSelectYear = (yr: string) => {
+    const trimmed = yr.trim();
+    setSelectedYear(trimmed);
     setSelectedQuestionIds([]);
-    setSearchParams({ year: String(yr) });
+    setSearchParams({ year: trimmed });
     setSearch('');
     setSelectedCategoryFilter('');
   };
@@ -107,9 +116,11 @@ export const AdminQuestionsPage: React.FC = () => {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [qCode, setQCode] = useState('');
   const [qCategory, setQCategory] = useState('');
-  const [qYear, setQYear] = useState<number>(new Date().getFullYear());
+  const [qYear, setQYear] = useState<string>(String(new Date().getFullYear()));
   const [qStem, setQStem] = useState('');
   const [qWeight, setQWeight] = useState(1);
+  const [qDifficulty, setQDifficulty] = useState<number>(1);
+  const [qExplanation, setQExplanation] = useState<string>('');
   const [options, setOptions] = useState([
     { label: 'A', text: '', is_correct: true },
     { label: 'B', text: '', is_correct: false },
@@ -140,6 +151,8 @@ export const AdminQuestionsPage: React.FC = () => {
   const [editingQuestion, setEditingQuestion] = useState<Question | null>(null);
   const [editQStem, setEditQStem] = useState('');
   const [editQWeight, setEditQWeight] = useState(1);
+  const [editQDifficulty, setEditQDifficulty] = useState<number>(1);
+  const [editQExplanation, setEditQExplanation] = useState<string>('');
   const [editOptions, setEditOptions] = useState([
     { label: 'A', text: '', is_correct: true },
     { label: 'B', text: '', is_correct: false },
@@ -155,6 +168,8 @@ export const AdminQuestionsPage: React.FC = () => {
       setEditingQuestion(detailed);
       setEditQStem(detailed.stem || '');
       setEditQWeight(detailed.weight || 1);
+      setEditQDifficulty(Number(detailed.difficulty) || 1);
+      setEditQExplanation(detailed.explanation || '');
       
       const opts = detailed.options && detailed.options.length >= 2
         ? detailed.options.map((o: any, idx: number) => ({
@@ -215,6 +230,8 @@ export const AdminQuestionsPage: React.FC = () => {
       await questionService.createNewVersion(editingQuestion.id, {
         stem: editQStem.trim(),
         weight: Number(editQWeight),
+        difficulty: Number(editQDifficulty),
+        explanation: editQExplanation.trim() || null,
         options: editOptions.map((o, idx) => ({
           label: o.label,
           position: idx + 1,
@@ -253,10 +270,10 @@ export const AdminQuestionsPage: React.FC = () => {
     }
   };
 
-  const handleDeleteYear = async (year: number, totalCount?: number) => {
+  const handleDeleteYear = async (year: string, totalCount?: number) => {
     const confirmed = await alert.confirm({
       title: `Hapus Semua Soal Tahun ${year}?`,
-      text: `Anda akan menghapus ${totalCount && totalCount > 0 ? `${totalCount} butir ` : ''}soal pada tahun akademik ${year}. Soal yang dihapus akan diarsipkan dan tidak ditarik pada sesi ujian baru.`,
+      text: `Anda akan menghapus ${totalCount && totalCount > 0 ? `${totalCount} butir ` : ''}soal pada tahun/batch akademik ${year}. Soal yang dihapus akan diarsipkan dan tidak ditarik pada sesi ujian baru.`,
       confirmButtonText: `Ya, Hapus Soal Tahun ${year}`,
       isDangerous: true,
     });
@@ -302,7 +319,7 @@ export const AdminQuestionsPage: React.FC = () => {
   // Edit Question Year Modal
   const [editYearModalOpen, setEditYearModalOpen] = useState(false);
   const [activeQuestionForEdit, setActiveQuestionForEdit] = useState<Question | null>(null);
-  const [editYearValue, setEditYearValue] = useState<number>(new Date().getFullYear());
+  const [editYearValue, setEditYearValue] = useState<string>(String(new Date().getFullYear()));
   const [savingEditYear, setSavingEditYear] = useState(false);
 
   const fetchQuestionsAndCategories = async () => {
@@ -318,11 +335,11 @@ export const AdminQuestionsPage: React.FC = () => {
       setCategories(cData);
       const distinctYears = Array.from(
         new Set([
-          ...(yData || []),
-          ...qData.map((q) => q.year).filter((y): y is number => typeof y === 'number'),
-          new Date().getFullYear(),
+          ...(yData || []).map((y: any) => String(y).trim()),
+          ...qData.map((q) => String(q.year).trim()).filter(Boolean),
+          String(new Date().getFullYear()),
         ])
-      ).sort((a, b) => b - a);
+      ).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
       setAvailableYears(distinctYears);
       if (cData.length > 0 && !qCategory) {
         setQCategory(cData[0].id);
@@ -336,7 +353,7 @@ export const AdminQuestionsPage: React.FC = () => {
 
   const openEditYearModal = (q: Question) => {
     setActiveQuestionForEdit(q);
-    setEditYearValue(q.year || new Date().getFullYear());
+    setEditYearValue(q.year ? String(q.year).trim() : String(new Date().getFullYear()));
     setEditYearModalOpen(true);
   };
 
@@ -346,7 +363,7 @@ export const AdminQuestionsPage: React.FC = () => {
     setSavingEditYear(true);
     try {
       await questionService.updateQuestion(activeQuestionForEdit.id, {
-        year: Number(editYearValue),
+        year: String(editYearValue).trim(),
       });
       showToast(
         `Tahun butir soal ${activeQuestionForEdit.code || ''} berhasil diperbarui menjadi ${editYearValue}!`,
@@ -365,11 +382,11 @@ export const AdminQuestionsPage: React.FC = () => {
     fetchQuestionsAndCategories();
   }, []);
 
-  const openCreateModal = (yearPreset?: number) => {
+  const openCreateModal = (yearPreset?: string) => {
     setQCode(`Q-${Date.now().toString().slice(-4)}`);
     setQStem('');
     setQWeight(1);
-    setQYear(yearPreset ?? selectedYear ?? new Date().getFullYear());
+    setQYear(yearPreset ? String(yearPreset).trim() : selectedYear ? String(selectedYear).trim() : String(new Date().getFullYear()));
     setOptions([
       { label: 'A', text: '', is_correct: true },
       { label: 'B', text: '', is_correct: false },
@@ -423,8 +440,9 @@ export const AdminQuestionsPage: React.FC = () => {
         category_id: qCategory,
         stem: qStem.trim(),
         weight: Number(qWeight),
-        year: Number(qYear),
-        difficulty: '1' as any,
+        year: String(qYear).trim(),
+        difficulty: Number(qDifficulty),
+        explanation: qExplanation.trim() || null,
         options: options.map((o, idx) => ({
           label: o.label,
           position: idx + 1,
@@ -433,6 +451,7 @@ export const AdminQuestionsPage: React.FC = () => {
           is_correct: o.is_correct,
         } as any)),
       });
+      alert.toast('Butir soal berhasil ditambahkan ke bank soal!', 'success');
       alert.toast('Butir soal berhasil ditambahkan ke bank soal!', 'success');
       setCreateModalOpen(false);
       fetchQuestionsAndCategories();
@@ -521,24 +540,26 @@ export const AdminQuestionsPage: React.FC = () => {
     }
   };
 
-  const currentYear = new Date().getFullYear();
+  const currentYearStr = String(new Date().getFullYear());
 
   const yearStats = useMemo(() => {
     const years = Array.from(
       new Set([
-        ...availableYears,
-        ...questions.map((q) => q.year).filter((y): y is number => typeof y === 'number'),
-        currentYear,
+        ...availableYears.map((y) => String(y).trim()),
+        ...questions.map((q) => String(q.year).trim()).filter(Boolean),
+        currentYearStr,
       ])
-    ).sort((a, b) => b - a);
+    ).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
 
     return years.map((yr) => {
-      const yearQuestions = questions.filter((q) => q.year === yr);
+      const yearQuestions = questions.filter((q) => String(q.year).trim() === yr);
       const catCountMap = new Map<string, number>();
       for (const q of yearQuestions) {
         const catName = q.category_name || q.category_code || 'Subtes';
         catCountMap.set(catName, (catCountMap.get(catName) || 0) + 1);
       }
+      const numPart = parseInt(yr, 10);
+      const isPast = !isNaN(numPart) && numPart < Number(currentYearStr);
       return {
         year: yr,
         totalQuestions: yearQuestions.length,
@@ -547,15 +568,16 @@ export const AdminQuestionsPage: React.FC = () => {
           name,
           count,
         })),
-        isCurrent: yr === currentYear,
+        isCurrent: yr === currentYearStr,
+        isPast,
       };
     });
-  }, [availableYears, questions, currentYear]);
+  }, [availableYears, questions, currentYearStr]);
 
   const filteredQuestions = useMemo(() => {
     if (selectedYear === null) return [];
     return questions.filter((q) => {
-      if (q.year !== selectedYear) return false;
+      if (String(q.year).trim() !== String(selectedYear).trim()) return false;
       const code = (q.code || `Q-${q.id.slice(0, 8)}`).toLowerCase();
       const stem = (q.stem || '').toLowerCase();
       const term = search.trim().toLowerCase();
@@ -596,35 +618,35 @@ export const AdminQuestionsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Tab Navigasi Terpadu Bank Soal & Fitur Impor */}
-      <div className="flex border-b border-[#e6e1eb] gap-6">
+      {/* Tab Navigasi Minimalis: Bank Soal vs Impor Dokumen */}
+      <div className="flex items-center gap-1 p-1 bg-[#f4effa] rounded-lg w-fit border border-[#e6e1eb]">
         <button
           type="button"
           onClick={() => handleTabChange('library')}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
             activeTab === 'library'
-              ? 'border-[#583682] text-[#583682] font-bold'
-              : 'border-transparent text-[#595562] hover:text-[#24212b]'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
           }`}
         >
-          <BookOpen className="w-4 h-4" />
+          <BookOpen className="w-3.5 h-3.5" />
           <span>Bank Soal</span>
-          <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#eae2f5] text-[#583682] font-bold">
-            {questions.length} Butir
+          <span className="px-1.5 py-0.2 rounded text-[10px] bg-[#eae2f5] text-[#583682] font-semibold">
+            {questions.length}
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => handleTabChange('import')}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition ${
+          className={`px-4 py-2 text-xs font-bold rounded-md flex items-center gap-2 transition cursor-pointer ${
             activeTab === 'import'
-              ? 'border-[#583682] text-[#583682] font-bold'
-              : 'border-transparent text-[#595562] hover:text-[#24212b]'
+              ? 'bg-white text-[#583682] shadow-xs'
+              : 'text-[#706a7c] hover:text-[#24212b]'
           }`}
         >
-          <Upload className="w-4 h-4" />
-          <span>Impor Soal (.docx / .csv)</span>
+          <Upload className="w-3.5 h-3.5" />
+          <span>Impor Dokumen (.docx / .csv)</span>
         </button>
       </div>
 
@@ -638,31 +660,24 @@ export const AdminQuestionsPage: React.FC = () => {
         />
       ) : (
         selectedYear === null ? (
-        /* ==================== CARD TAHUN VIEW ==================== */
+        /* ==================== CARD TAHUN VIEW (MINIMALIST) ==================== */
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
             <div>
-              <div className="eyebrow mb-1">BANK SOAL</div>
-              <h1 className="font-display font-bold text-2xl text-[#24212b]">
+              <h1 className="font-display font-bold text-xl sm:text-2xl text-[#24212b]">
                 Bank Soal per Tahun
               </h1>
-              <p className="text-xs text-[#595562] mt-0.5">
-                Pilih tahun untuk mengelola butir soal ujian.
+              <p className="text-xs text-[#706a7c] mt-0.5">
+                Kelola butir soal ujian dan kisi-kisi asesmen berdasarkan tahun akademik.
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <Button
-                variant="secondary"
-                onClick={() => handleTabChange('import')}
-                leftIcon={<Upload className="w-4 h-4" />}
-              >
-                Impor Soal
-              </Button>
-              <Button
                 variant="primary"
                 onClick={() => openCreateModal()}
                 leftIcon={<Plus className="w-4 h-4" />}
+                className="text-xs font-bold"
               >
                 Tambah Soal
               </Button>
@@ -672,184 +687,179 @@ export const AdminQuestionsPage: React.FC = () => {
           {error && <ErrorAlert message={error} onRetry={fetchQuestionsAndCategories} />}
 
           {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white border border-[#e6e1eb] rounded-[10px] p-6 space-y-4">
-                  <Skeleton className="h-6 w-1/2" />
-                  <Skeleton className="h-16 w-full" />
+                <div key={i} className="bg-white border border-[#e6e1eb] rounded-[10px] p-5 space-y-3">
+                  <Skeleton className="h-5 w-1/3" />
+                  <Skeleton className="h-10 w-1/2" />
                   <Skeleton className="h-4 w-3/4" />
                 </div>
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {yearStats.map((stat) => (
                 <div
                   key={stat.year}
                   onClick={() => handleSelectYear(stat.year)}
-                  className="group relative bg-white border border-[#e6e1eb] hover:border-[#583682] rounded-[10px] p-6 shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer flex flex-col justify-between"
+                  className="group relative bg-white border border-[#e6e1eb] hover:border-[#583682] rounded-[10px] p-5 shadow-2xs hover:shadow-sm transition cursor-pointer flex flex-col justify-between"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-lg bg-[#eae2f5] text-[#583682] flex items-center justify-center group-hover:bg-[#583682] group-hover:text-white transition">
-                          <Calendar className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h3 className="font-display font-bold text-lg text-[#24212b] group-hover:text-[#583682] transition">
+                    {/* Header: Judul Tahun & Badge Status */}
+                    <div className="flex items-start justify-between gap-2 mb-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-display font-bold text-xl text-[#24212b] group-hover:text-[#583682] transition">
                             Tahun {stat.year}
                           </h3>
-                          <span className="text-[11px] text-[#595562]">Bank Soal Akademik</span>
+                          {stat.isCurrent ? (
+                            <Badge variant="purple" className="text-[10px]">Aktif</Badge>
+                          ) : stat.isPast ? (
+                            <Badge variant="neutral" className="text-[10px]">Arsip</Badge>
+                          ) : (
+                            <Badge variant="info" className="text-[10px]">Batch {stat.year}</Badge>
+                          )}
                         </div>
+                        <span className="text-[11px] text-[#8a7f96]">FIA Universitas Madura</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {stat.isCurrent ? (
-                          <Badge variant="purple">Tahun Aktif</Badge>
-                        ) : stat.year < currentYear ? (
-                          <Badge variant="neutral">Arsip</Badge>
-                        ) : (
-                          <Badge variant="info">Mendatang</Badge>
-                        )}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteYear(stat.year, stat.totalQuestions);
-                          }}
-                          className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition cursor-pointer"
-                          title={`Hapus semua soal tahun ${stat.year}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteYear(stat.year, stat.totalQuestions);
+                        }}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-md transition opacity-0 group-hover:opacity-100"
+                        title={`Hapus semua soal tahun ${stat.year}`}
+                        aria-label="Hapus Tahun"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
-                    <div className="mt-4 pt-4 border-t border-[#f0ebf5] grid grid-cols-2 gap-3">
-                      <div className="bg-[#faf9fc] p-3 rounded-[6px] border border-[#e6e1eb]">
-                        <div className="font-display font-bold text-2xl text-[#583682]">
-                          {stat.totalQuestions}
-                        </div>
-                        <div className="text-[11px] text-[#595562] mt-0.5">Total Butir Soal</div>
-                      </div>
-                      <div className="bg-[#faf9fc] p-3 rounded-[6px] border border-[#e6e1eb]">
-                        <div className="font-display font-bold text-2xl text-[#24212b]">
-                          {stat.categoriesCount}
-                        </div>
-                        <div className="text-[11px] text-[#595562] mt-0.5">Subtes Terisi</div>
-                      </div>
+                    {/* Metrik Bersih Tanpa Nested Boxes */}
+                    <div className="py-3 border-y border-[#f0ebf5] flex items-baseline gap-2">
+                      <span className="font-display font-bold text-2xl text-[#583682]">
+                        {stat.totalQuestions}
+                      </span>
+                      <span className="text-xs text-[#706a7c]">
+                        Butir Soal · <strong>{stat.categoriesCount}</strong> Subtes
+                      </span>
                     </div>
 
-                    {/* Subtest Pills */}
+                    {/* Subtes Pills */}
                     {stat.categoryBreakdown.length > 0 ? (
-                      <div className="mt-4 flex flex-wrap gap-1.5">
+                      <div className="mt-3 flex flex-wrap gap-1.5">
                         {stat.categoryBreakdown.slice(0, 3).map((cat) => (
                           <span
                             key={cat.name}
-                            className="px-2 py-0.5 rounded text-[11px] bg-[#f6f2fa] text-[#583682] border border-[#eae2f5]"
+                            className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#f6f2fa] text-[#583682]"
                           >
                             {cat.name}: <strong>{cat.count}</strong>
                           </span>
                         ))}
                         {stat.categoryBreakdown.length > 3 && (
-                          <span className="px-2 py-0.5 rounded text-[11px] bg-gray-50 text-gray-500 border border-gray-200">
-                            +{stat.categoryBreakdown.length - 3} lainnya
+                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-gray-100 text-gray-500">
+                            +{stat.categoryBreakdown.length - 3}
                           </span>
                         )}
                       </div>
                     ) : (
-                      <div className="mt-4 text-[11px] text-gray-400 italic">
-                        Belum ada butir soal di tahun ini.
+                      <div className="mt-3 text-[11px] text-gray-400 italic">
+                        Belum ada butir soal.
                       </div>
                     )}
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-[#f0ebf5] flex items-center justify-between text-xs font-bold text-[#583682] group-hover:text-[#352148]">
-                    <span>Buka Bank Soal Tahun {stat.year}</span>
-                    <ArrowRight className="w-4 h-4 transform group-hover:translate-x-1 transition" />
+                  <div className="mt-5 pt-3 border-t border-[#f0ebf5] flex items-center justify-between text-xs font-bold text-[#583682]">
+                    <span>Buka Bank Soal</span>
+                    <ArrowRight className="w-3.5 h-3.5 transform group-hover:translate-x-1 transition" />
                   </div>
                 </div>
               ))}
 
-              {/* Card Tambah Bank Soal Tahun Baru */}
+              {/* Card Tambah Tahun Baru Minimalis */}
               <div
                 onClick={() => openCreateModal()}
-                className="border-2 border-dashed border-[#cfc2df] hover:border-[#583682] bg-[#faf9fc]/50 hover:bg-[#faf9fc] rounded-[10px] p-6 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[220px] group"
+                className="border-2 border-dashed border-[#d8cde6] hover:border-[#583682] bg-[#faf9fc]/60 hover:bg-[#faf9fc] rounded-[10px] p-5 text-center cursor-pointer transition flex flex-col items-center justify-center min-h-[190px] group"
               >
-                <div className="w-12 h-12 rounded-full bg-[#eae2f5] text-[#583682] flex items-center justify-center mb-3 group-hover:scale-110 transition shadow-xs">
-                  <Plus className="w-6 h-6" />
+                <div className="w-10 h-10 rounded-full bg-[#eae2f5] text-[#583682] flex items-center justify-center mb-2.5 group-hover:scale-105 transition shadow-2xs">
+                  <Plus className="w-5 h-5" />
                 </div>
-                <h3 className="font-display font-bold text-base text-[#24212b] group-hover:text-[#583682] transition mb-1">
-                  Tambah Soal Tahun Baru
+                <h3 className="font-display font-bold text-sm text-[#24212b] group-hover:text-[#583682] transition mb-0.5">
+                  Tambah Tahun Baru
                 </h3>
-                <p className="text-xs text-[#595562] max-w-xs">
-                  Tulis butir soal untuk membuka arsip tahun akademik baru.
+                <p className="text-[11px] text-[#706a7c] max-w-xs">
+                  Buat butir soal untuk tahun akademik baru.
                 </p>
               </div>
             </div>
           )}
         </div>
       ) : (
-        /* ==================== DAFTAR SOAL PER TAHUN ==================== */
+        /* ==================== DAFTAR SOAL PER TAHUN (MINIMALIST) ==================== */
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
-            <div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+            <div className="flex items-center gap-3">
               <button
+                type="button"
                 onClick={handleBackToYears}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#583682] hover:text-[#352148] transition mb-2"
+                className="p-2 border border-[#e6e1eb] hover:border-[#583682] hover:bg-[#eae2f5] rounded-lg text-[#583682] transition cursor-pointer shrink-0"
+                title="Kembali ke Daftar Tahun"
+                aria-label="Kembali"
               >
                 <ArrowLeft className="w-4 h-4" />
-                Kembali ke Pilihan Tahun
               </button>
-              <div className="flex items-center gap-2 mb-1">
-                <Badge variant="purple">Tahun {selectedYear}</Badge>
-                {selectedYear === currentYear && <Badge variant="success">Tahun Aktif</Badge>}
+              <div>
+                <div className="flex items-center gap-2">
+                  <h1 className="font-display font-bold text-xl text-[#24212b]">
+                    Bank Soal Tahun {selectedYear}
+                  </h1>
+                  {selectedYear === currentYearStr ? (
+                    <Badge variant="purple" className="text-[10px]">Tahun Aktif</Badge>
+                  ) : (
+                    <Badge variant="neutral" className="text-[10px]">Batch {selectedYear}</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-[#706a7c] mt-0.5">
+                  {filteredQuestions.length} butir soal terdaftar pada tahun akademik ini.
+                </p>
               </div>
-              <h1 className="font-display font-bold text-2xl text-[#24212b]">
-                Soal Tahun {selectedYear}
-              </h1>
-              <p className="text-xs text-[#595562] mt-0.5">
-                Daftar butir soal yang digunakan pada tahun {selectedYear}.
-              </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => handleTabChange('import')}
-                leftIcon={<Upload className="w-4 h-4" />}
-              >
-                Impor Soal
-              </Button>
+            <div className="flex items-center gap-2">
               <Button
                 variant="primary"
                 onClick={() => openCreateModal(selectedYear)}
                 leftIcon={<Plus className="w-4 h-4" />}
+                className="text-xs font-bold"
               >
-                Tambah Soal ({selectedYear})
+                Tambah Soal
               </Button>
               <Button
                 variant="ghost"
                 onClick={() => handleDeleteYear(selectedYear, filteredQuestions.length)}
-                leftIcon={<Trash2 className="w-4 h-4" />}
-                className="text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200"
+                leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                className="text-xs text-red-600 hover:text-red-700 hover:bg-red-50 border border-red-200"
                 title={`Hapus seluruh butir soal tahun ${selectedYear}`}
               >
-                Hapus Soal ({selectedYear})
+                Hapus Semua
               </Button>
             </div>
           </div>
 
           {error && <ErrorAlert message={error} onRetry={fetchQuestionsAndCategories} />}
 
-          {/* Filter Toolbar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto flex-1">
+          {/* Filter Toolbar Minimalis */}
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto flex-1">
               <div className="w-full sm:w-72">
                 <Input
-                  placeholder="Cari soal"
+                  placeholder="Cari kode atau pertanyaan..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  leftIcon={<Search className="w-4 h-4 text-gray-400" />}
+                  leftIcon={<Search className="w-3.5 h-3.5 text-gray-400" />}
+                  className="h-9 text-xs"
                 />
               </div>
 
@@ -857,9 +867,9 @@ export const AdminQuestionsPage: React.FC = () => {
                 <select
                   value={selectedCategoryFilter}
                   onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                  className="w-full h-[46px] px-3.5 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none"
+                  className="w-full h-9 px-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682] cursor-pointer"
                 >
-                  <option value="">Semua Subtes / Kategori</option>
+                  <option value="">Semua Subtes ({categories.length})</option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} ({c.code})
@@ -869,29 +879,27 @@ export const AdminQuestionsPage: React.FC = () => {
               </div>
             </div>
 
-            <div className="text-xs text-[#595562] font-semibold">
-              Menampilkan <strong>{filteredQuestions.length}</strong> butir soal tahun {selectedYear}
+            <div className="text-xs text-[#706a7c]">
+              Menampilkan <strong>{filteredQuestions.length}</strong> butir
             </div>
           </div>
 
-          {/* Bulk Selection Bar */}
+          {/* Bulk Selection Bar Sleek */}
           {selectedQuestionIds.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50/80 border border-red-200 p-3.5 rounded-[10px] text-xs">
-              <div className="flex items-center gap-2.5 text-red-900 font-semibold">
-                <div className="w-7 h-7 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-3.5 h-3.5" />
-                </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#faf6fd] border border-[#e8ddf5] px-4 py-2.5 rounded-[8px] text-xs">
+              <div className="flex items-center gap-2 text-[#583682] font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-[#583682]" />
                 <span>
                   <strong>{selectedQuestionIds.length}</strong> butir soal dipilih
                 </span>
               </div>
-              <div className="flex items-center gap-2 self-end sm:self-auto">
+              <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
                   onClick={() => setSelectedQuestionIds([])}
-                  className="text-xs min-h-[34px] px-3 text-gray-600 hover:text-gray-900"
+                  className="text-xs h-7 px-2.5 text-[#595562] hover:text-[#24212b]"
                 >
-                  Batal Pilih
+                  Batal
                 </Button>
                 <Button
                   variant="danger"
@@ -899,16 +907,16 @@ export const AdminQuestionsPage: React.FC = () => {
                   disabled={bulkDeleting}
                   isLoading={bulkDeleting}
                   leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                  className="text-xs min-h-[34px] px-3 bg-red-600 hover:bg-red-700 text-white"
+                  className="text-xs h-7 px-3 bg-red-600 hover:bg-red-700 text-white font-bold"
                 >
-                  Hapus {selectedQuestionIds.length} Terpilih
+                  Hapus ({selectedQuestionIds.length})
                 </Button>
               </div>
             </div>
           )}
 
-          {/* Table Card */}
-          <Card hasShadow className="overflow-hidden p-0">
+          {/* Table Card Minimalis */}
+          <Card hasShadow className="overflow-hidden p-0 border border-[#e6e1eb]">
             {loading ? (
               <div className="p-6">
                 <CardSkeleton />
@@ -926,7 +934,8 @@ export const AdminQuestionsPage: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
                     <tr>
@@ -942,23 +951,25 @@ export const AdminQuestionsPage: React.FC = () => {
                           aria-label="Pilih semua soal"
                         />
                       </th>
-                      <th className="px-5 py-3.5">Kode</th>
-                      <th className="px-5 py-3.5">Subtes</th>
-                      <th className="px-5 py-3.5">Pokok Soal (Stem)</th>
-                      <th className="px-5 py-3.5">Bobot</th>
-                      <th className="px-5 py-3.5">Versi</th>
-                      <th className="px-5 py-3.5 text-right">Aksi</th>
+                      <th className="px-4 py-3.5">Kode</th>
+                      <th className="px-4 py-3.5">Subtes</th>
+                      <th className="px-4 py-3.5">Pokok Soal (Stem)</th>
+                      <th className="px-4 py-3.5">Bobot</th>
+                      <th className="px-4 py-3.5">Versi</th>
+                      <th className="px-4 py-3.5 text-right">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e6e1eb]">
-                    {filteredQuestions.map((q) => (
+                    {filteredQuestions
+                      .slice((questionsPage - 1) * questionsPageSize, questionsPage * questionsPageSize)
+                      .map((q) => (
                       <tr
                         key={q.id}
                         className={`hover:bg-[#faf9fc]/80 transition ${
                           selectedQuestionIds.includes(q.id) ? 'bg-[#faf6fd]' : ''
                         }`}
                       >
-                        <td className="px-4 py-4 text-center">
+                        <td className="px-4 py-3.5 text-center">
                           <input
                             type="checkbox"
                             checked={selectedQuestionIds.includes(q.id)}
@@ -967,71 +978,77 @@ export const AdminQuestionsPage: React.FC = () => {
                             aria-label={`Pilih butir soal ${q.code || q.id}`}
                           />
                         </td>
-                        <td className="px-5 py-4 font-mono font-bold text-[#583682]">
-                          <span className="bg-[#eae2f5] px-2 py-0.5 rounded">
-                            {q.code || `Q-${q.id.slice(0, 8).toUpperCase()}`}
-                          </span>
+                        <td className="px-4 py-3.5 font-mono font-bold text-[#583682]">
+                          {q.code || `Q-${q.id.slice(0, 8).toUpperCase()}`}
                         </td>
-                        <td className="px-5 py-4 font-semibold text-[#24212b]">
+                        <td className="px-4 py-3.5 font-medium text-[#24212b]">
                           {q.category_name || q.category_code || '-'}
                         </td>
-                        <td className="px-5 py-4 max-w-md">
+                        <td className="px-4 py-3.5 max-w-md">
                           <div className="text-xs text-[#24212b] line-clamp-2 leading-relaxed">
                             {q.stem || 'Belum ada konten versi aktif'}
                           </div>
                         </td>
-                        <td className="px-5 py-4 font-bold text-[#24212b]">
+                        <td className="px-4 py-3.5 font-semibold text-[#24212b]">
                           {q.weight || 1.0} Poin
                         </td>
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-1.5">
-                            <Badge variant={q.status === 'active' ? 'success' : 'neutral'}>
-                              {q.status === 'active' ? 'Aktif' : 'Arsip'}
-                            </Badge>
-                            <Badge variant="purple">v{q.version_number ?? (q as any).version_no ?? 1}</Badge>
-                          </div>
+                        <td className="px-4 py-3.5">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#706a7c]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            v{q.version_number ?? (q as any).version_no ?? 1}
+                          </span>
                         </td>
-                        <td className="px-5 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                        <td className="px-4 py-3.5 text-right">
+                          <div className="flex items-center justify-end gap-1">
                             {/* Pratinjau Soal */}
                             <button
+                              type="button"
                               onClick={() => openPreview(q)}
-                              className="p-1.5 text-[#583682] hover:bg-[#eae2f5] rounded transition"
-                              title="Pratinjau Soal (FR-Q07)"
+                              className="p-1.5 text-[#706a7c] hover:text-[#583682] hover:bg-[#f6f2fa] rounded transition cursor-pointer"
+                              title="Pratinjau Soal"
+                              aria-label="Pratinjau"
                             >
-                              <Eye className="w-4 h-4" />
+                              <Eye className="w-3.5 h-3.5" />
                             </button>
                             {/* Edit Redaksi Soal (Buat Versi Baru) */}
                             <button
+                              type="button"
                               onClick={() => openEditQuestionModal(q)}
-                              className="p-1.5 text-blue-600 hover:bg-blue-50 rounded transition"
-                              title="Edit Redaksi Pertanyaan & Pilihan Opsi (Buat Versi Baru)"
+                              className="p-1.5 text-[#706a7c] hover:text-[#583682] hover:bg-[#f6f2fa] rounded transition cursor-pointer"
+                              title="Edit Soal (Versi Baru)"
+                              aria-label="Edit"
                             >
-                              <Edit2 className="w-4 h-4" />
+                              <Edit2 className="w-3.5 h-3.5" />
                             </button>
                             {/* Ubah Tahun Soal */}
                             <button
+                              type="button"
                               onClick={() => openEditYearModal(q)}
-                              className="p-1.5 text-purple-600 hover:bg-purple-50 rounded transition"
-                              title="Ubah Tahun Akademik Berlakunya Butir Soal"
+                              className="p-1.5 text-[#706a7c] hover:text-[#583682] hover:bg-[#f6f2fa] rounded transition cursor-pointer"
+                              title="Pindahkan Tahun"
+                              aria-label="Tahun"
                             >
-                              <Calendar className="w-4 h-4" />
+                              <Calendar className="w-3.5 h-3.5" />
                             </button>
                             {/* Koreksi Kunci Jawaban */}
                             <button
+                              type="button"
                               onClick={() => openCorrectionModal(q)}
-                              className="p-1.5 text-amber-600 hover:bg-amber-50 rounded transition"
-                              title="Koreksi Kunci Jawaban Resmi (FR-Q08)"
+                              className="p-1.5 text-[#706a7c] hover:text-[#583682] hover:bg-[#f6f2fa] rounded transition cursor-pointer"
+                              title="Koreksi Kunci Jawaban Resmi"
+                              aria-label="Koreksi"
                             >
-                              <RotateCcw className="w-4 h-4" />
+                              <RotateCcw className="w-3.5 h-3.5" />
                             </button>
                             {/* Hapus / Arsipkan Soal */}
                             <button
+                              type="button"
                               onClick={() => handleDeleteQuestion(q)}
-                              className="p-1.5 text-red-500 hover:bg-red-50 rounded transition"
-                              title="Hapus / Arsipkan Butir Soal"
+                              className="p-1.5 text-[#706a7c] hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
+                              title="Hapus Soal"
+                              aria-label="Hapus"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </td>
@@ -1040,7 +1057,21 @@ export const AdminQuestionsPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
-            )}
+
+              <Pagination
+                currentPage={questionsPage}
+                totalPages={Math.max(1, Math.ceil(filteredQuestions.length / questionsPageSize))}
+                totalItems={filteredQuestions.length}
+                pageSize={questionsPageSize}
+                onPageChange={setQuestionsPage}
+                onPageSizeChange={(newSize) => {
+                  setQuestionsPageSize(newSize);
+                  setQuestionsPage(1);
+                }}
+                itemLabel="butir soal"
+              />
+            </>
+          )}
           </Card>
         </div>
       )
@@ -1072,13 +1103,13 @@ export const AdminQuestionsPage: React.FC = () => {
         }
       >
         <form id="create-question-form" onSubmit={handleSaveQuestion} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <Input
               label="Kode Soal"
               required
               value={qCode}
               onChange={(e) => setQCode(e.target.value.toUpperCase())}
-              placeholder="Kode soal"
+              placeholder="Kode"
               className="font-mono uppercase"
             />
             <div>
@@ -1098,14 +1129,28 @@ export const AdminQuestionsPage: React.FC = () => {
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-bold text-[#24212b] mb-1">
+                Tingkat Kesulitan <span className="text-[#b63b48]">*</span>
+              </label>
+              <select
+                value={qDifficulty}
+                onChange={(e) => setQDifficulty(Number(e.target.value))}
+                className="w-full h-[46px] px-3.5 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] cursor-pointer"
+              >
+                <option value={1}>1 - Mudah</option>
+                <option value={2}>2 - Sedang</option>
+                <option value={3}>3 - Sulit</option>
+              </select>
+            </div>
             <Input
-              type="number"
-              label="Tahun Soal"
+              type="text"
+              label="Tahun / Batch Soal"
               required
-              min={2000}
-              max={2100}
               value={qYear}
-              onChange={(e) => setQYear(Number(e.target.value))}
+              onChange={(e) => setQYear(e.target.value)}
+              placeholder="Contoh: 2026 atau 2026 A"
+              helperText="Dapat berupa tahun (2026) atau varian batch (2026 A, 2026 B)."
             />
             <Input
               type="number"
@@ -1127,7 +1172,7 @@ export const AdminQuestionsPage: React.FC = () => {
               required
               value={qStem}
               onChange={(e) => setQStem(e.target.value)}
-              placeholder="Pertanyaan soal"
+              placeholder="Pertanyaan"
               className="w-full p-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
             />
           </div>
@@ -1163,6 +1208,19 @@ export const AdminQuestionsPage: React.FC = () => {
                 </div>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#24212b] mb-1.5">
+              Pembahasan / Penjelasan (Opsional)
+            </label>
+            <textarea
+              rows={2}
+              value={qExplanation}
+              onChange={(e) => setQExplanation(e.target.value)}
+              placeholder="Pembahasan materi atau uraian kunci jawaban..."
+              className="w-full p-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
+            />
           </div>
         </form>
       </Modal>
@@ -1298,7 +1356,7 @@ export const AdminQuestionsPage: React.FC = () => {
               required
               value={correctionReason}
               onChange={(e) => setCorrectionReason(e.target.value)}
-              placeholder="Alasan koreksi"
+              placeholder="Alasan"
               className="w-full p-3 bg-white border border-[#e6e1eb] rounded text-xs text-[#24212b] outline-none focus:border-[#583682]"
             />
           </div>
@@ -1371,14 +1429,13 @@ export const AdminQuestionsPage: React.FC = () => {
           </div>
 
           <Input
-            type="number"
-            label="Tahun Soal"
+            type="text"
+            label="Tahun / Batch Soal"
             required
-            min={2000}
-            max={2100}
             value={editYearValue}
-            onChange={(e) => setEditYearValue(Number(e.target.value))}
-            helperText="Soal akan terhubung ke paket ujian pada tahun ini."
+            onChange={(e) => setEditYearValue(e.target.value)}
+            placeholder="Contoh: 2026 atau 2026 A"
+            helperText="Soal akan terhubung ke paket ujian pada tahun/batch ini."
           />
         </form>
       </Modal>
@@ -1402,7 +1459,7 @@ export const AdminQuestionsPage: React.FC = () => {
         }
       >
         <form id="edit-question-form" onSubmit={handleSaveNewVersion} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-bold text-[#24212b] mb-1">Kode Butir Soal</label>
               <input
@@ -1420,6 +1477,18 @@ export const AdminQuestionsPage: React.FC = () => {
                 value={editingQuestion?.category_name || (editingQuestion as any)?.category_code || '-'}
                 className="w-full h-10 px-3 bg-gray-100 border border-[#e6e1eb] rounded-[6px] text-xs text-gray-600 cursor-not-allowed"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[#24212b] mb-1">Tingkat Kesulitan</label>
+              <select
+                value={editQDifficulty}
+                onChange={(e) => setEditQDifficulty(Number(e.target.value))}
+                className="w-full h-10 px-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
+              >
+                <option value={1}>1 - Mudah</option>
+                <option value={2}>2 - Sedang</option>
+                <option value={3}>3 - Sulit</option>
+              </select>
             </div>
             <Input
               type="number"
@@ -1441,7 +1510,7 @@ export const AdminQuestionsPage: React.FC = () => {
               required
               value={editQStem}
               onChange={(e) => setEditQStem(e.target.value)}
-              placeholder="Pertanyaan soal"
+              placeholder="Pertanyaan"
               className="w-full p-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
             />
           </div>
@@ -1482,6 +1551,19 @@ export const AdminQuestionsPage: React.FC = () => {
                 </div>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[#24212b] mb-1.5">
+              Pembahasan / Penjelasan (Opsional)
+            </label>
+            <textarea
+              rows={2}
+              value={editQExplanation}
+              onChange={(e) => setEditQExplanation(e.target.value)}
+              placeholder="Pembahasan materi atau uraian kunci jawaban..."
+              className="w-full p-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
+            />
           </div>
         </form>
       </Modal>

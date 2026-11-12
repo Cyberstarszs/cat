@@ -87,6 +87,70 @@ E. Meminta rekan lain mengambil alih semuanya
     expect(parsed[3].options[2].option_text).toContain('Mengerjakan bagian tugas rekan kerja');
   });
 
+  it('should handle multi-line Option E continuation and not break into fake questions', () => {
+    const rawText = `
+1. Seorang perangkat Desa melakukan pekerjaan pembangunan. Langkah yang tepat adalah....
+A. Mengabaikan laporan
+B. Menghentikan seluruh kegiatan
+C. Menunggu hingga proyek selesai
+D. Menyalahkan pihak lain
+E. Melakukan pengecekan lapangan, mengumpulkan informasi, dan menindaklanjuti
+sesuai prosedur.
+
+2. Soal berikutnya setelah multi-line option E adalah...
+A. Pilihan 1
+B. Pilihan 2
+*C. Pilihan 3
+D. Pilihan 4
+E. Pilihan 5
+    `;
+
+    const parsed = parseTextQuestions(rawText);
+    expect(parsed.length).toBe(2);
+    expect(parsed[0].options.length).toBe(5);
+    expect(parsed[0].options[4].option_text).toBe(
+      'Melakukan pengecekan lapangan, mengumpulkan informasi, dan menindaklanjuti sesuai prosedur.'
+    );
+    expect(parsed[1].options.length).toBe(5);
+  });
+
+  it('should not misparse numbers with thousand separators like 1.260 as question numbers', () => {
+    const rawText = `
+1. Perhatikan tabel dengan angka 1.260 jiwa berikut. Berapakah jumlahnya?
+A. 1.000 jiwa
+B. 1.260 jiwa (kunci)
+C. 1.500 jiwa
+D. 2.000 jiwa
+E. 2.500 jiwa
+    `;
+
+    const parsed = parseTextQuestions(rawText);
+    expect(parsed.length).toBe(1);
+    expect(parsed[0].number).toBe(1);
+    expect(parsed[0].stem).toContain('1.260 jiwa');
+    expect(parsed[0].options.length).toBe(5);
+    expect(parsed[0].correct_key).toBe('B');
+  });
+
+  it('should detect implicit Option A when Option B immediately follows stem text', () => {
+    const rawText = `
+50. Pemerintah Desa mulai menerapkan penyimpanan cloud storage. Keuntungan utama sistem tersebut adalah....
+Dokumen lebih mudah diakses oleh pengguna yang berwenang dan dapat dicadangkan.
+B. Dokumen tidak memerlukan pengamanan karena tersimpan di internet.
+C. Seluruh data dapat diakses siapa saja.
+D. Arsip fisik tidak bernilai.
+E. Semua komputer otomatis memiliki salinan.
+Kunci: A
+    `;
+
+    const parsed = parseTextQuestions(rawText);
+    expect(parsed.length).toBe(1);
+    expect(parsed[0].options.length).toBe(5);
+    expect(parsed[0].options[0].letter).toBe('A');
+    expect(parsed[0].options[0].option_text).toContain('Dokumen lebih mudah diakses');
+    expect(parsed[0].correct_key).toBe('A');
+  });
+
   it('should parse a DOC file that is OOXML formatted (renamed .docx)', async () => {
     const templatePath = path.resolve('../frontend/public/templates/Template_Soal_Assessment_FIA.docx');
     if (fs.existsSync(templatePath)) {

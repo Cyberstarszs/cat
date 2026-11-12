@@ -11,6 +11,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { CardSkeleton } from '../../components/ui/Skeleton';
 import { EmptyState, ErrorAlert } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import {
   Users,
   KeyRound,
@@ -31,6 +32,11 @@ export const AdminUsersPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalUsers, setTotalUsers] = useState(0);
+
   // Add admin modal
   const [addAdminModalOpen, setAddAdminModalOpen] = useState(false);
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -40,8 +46,15 @@ export const AdminUsersPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await userService.getUsers();
-      setUsers(data);
+      const res = await userService.getUsers({
+        search: search.trim() || undefined,
+        role: roleFilter === 'all' ? undefined : roleFilter,
+        status: statusFilter === 'all' ? undefined : statusFilter,
+        limit: pageSize,
+        offset: (currentPage - 1) * pageSize,
+      });
+      setUsers(res);
+      setTotalUsers(res.meta?.total ?? res.length);
     } catch (err: any) {
       setError(err.message || 'Gagal memuat pengguna.');
     } finally {
@@ -51,7 +64,19 @@ export const AdminUsersPage: React.FC = () => {
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+  }, [currentPage, pageSize, roleFilter, statusFilter]);
+
+  // Debounce search agar server tidak dibombardir setiap ketikan tombol
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (currentPage !== 1) {
+        setCurrentPage(1);
+      } else {
+        fetchUsers();
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const handleToggleStatus = async (u: User) => {
     if (currentUser?.id === u.id) {
@@ -161,17 +186,6 @@ export const AdminUsersPage: React.FC = () => {
     }
   };
 
-  const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.email.toLowerCase().includes(search.toLowerCase()) ||
-      u.role.toLowerCase().includes(search.toLowerCase());
-
-    const matchesRole = roleFilter === 'all' || u.role.toLowerCase() === roleFilter.toLowerCase();
-    const matchesStatus = statusFilter === 'all' || u.status === statusFilter;
-
-    return matchesSearch && matchesRole && matchesStatus;
-  });
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
@@ -181,7 +195,7 @@ export const AdminUsersPage: React.FC = () => {
             Pengguna Sistem
           </h1>
           <p className="text-xs text-[#595562] mt-0.5">
-            Kelola akun administrator dan peserta ujian.
+            Kelola akun administrator dan peserta ujian ({totalUsers} pengguna terdaftar).
           </p>
         </div>
 
@@ -201,7 +215,7 @@ export const AdminUsersPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row items-center gap-4">
         <div className="w-full sm:w-80">
           <Input
-            placeholder="Cari pengguna"
+            placeholder="Cari email, nama, NIM..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             leftIcon={<Search className="w-4 h-4 text-gray-400" />}
@@ -211,7 +225,10 @@ export const AdminUsersPage: React.FC = () => {
         <div className="w-full sm:w-48">
           <select
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full h-[46px] px-3.5 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none"
             title="Filter peran pengguna"
           >
@@ -225,7 +242,10 @@ export const AdminUsersPage: React.FC = () => {
         <div className="w-full sm:w-48">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full h-[46px] px-3.5 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none"
             title="Filter status akun"
           >
@@ -241,7 +261,7 @@ export const AdminUsersPage: React.FC = () => {
           <div className="p-6">
             <CardSkeleton />
           </div>
-        ) : filteredUsers.length === 0 ? (
+        ) : users.length === 0 ? (
           <div className="p-8">
             <EmptyState
               title="Tidak Ada Pengguna"
@@ -250,91 +270,113 @@ export const AdminUsersPage: React.FC = () => {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
-                <tr>
-                  <th className="px-6 py-3.5">Email Pengguna</th>
-                  <th className="px-6 py-3.5">Peran</th>
-                  <th className="px-6 py-3.5">Status Akun</th>
-                  <th className="px-6 py-3.5">Terdaftar</th>
-                  <th className="px-6 py-3.5 text-right">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e6e1eb]">
-                {filteredUsers.map((u) => (
-                  <tr key={u.id} className="hover:bg-[#faf9fc]/80 transition">
-                    <td className="px-6 py-4 font-bold text-[#24212b]">{u.email}</td>
-                    <td className="px-6 py-4">
-                      <Badge variant={u.role === 'admin' ? 'purple' : u.role === 'umum' ? 'info' : 'royal'}>
-                        {u.role.toUpperCase()}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4">
-                      <Badge variant={u.status === 'active' ? 'success' : 'danger'}>
-                        {u.status === 'active' ? 'AKTIF' : 'NONAKTIF'}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4 text-gray-400">
-                      {new Date(u.created_at).toLocaleDateString('id-ID')}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => handleTriggerResetPassword(u)}
-                          disabled={currentUser?.id === u.id}
-                          className={`p-1.5 rounded transition ${
-                            currentUser?.id === u.id
-                              ? 'text-gray-300 cursor-not-allowed'
-                              : 'text-gray-500 hover:text-[#583682] hover:bg-[#eae2f5] cursor-pointer'
-                          }`}
-                          title={currentUser?.id === u.id ? 'Ubah kata sandi via Pengaturan Profil' : 'Reset Kata Sandi'}
-                        >
-                          <KeyRound className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleToggleStatus(u)}
-                          disabled={currentUser?.id === u.id}
-                          className={`p-1.5 rounded transition ${
-                            currentUser?.id === u.id
-                              ? 'text-gray-300 cursor-not-allowed'
-                              : u.status === 'active'
-                              ? 'text-[#b63b48] hover:bg-[#fbeeed] cursor-pointer'
-                              : 'text-[#287a58] hover:bg-[#eaf4ef] cursor-pointer'
-                          }`}
-                          title={
-                            currentUser?.id === u.id
-                              ? 'Tidak dapat menonaktifkan akun sendiri'
-                              : u.status === 'active'
-                              ? 'Nonaktifkan Akun'
-                              : 'Aktifkan Akun'
-                          }
-                        >
-                          {u.status === 'active' ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteUser(u)}
-                          disabled={currentUser?.id === u.id}
-                          className={`p-1.5 rounded transition ${
-                            currentUser?.id === u.id
-                              ? 'text-gray-300 cursor-not-allowed'
-                              : 'text-gray-500 hover:text-[#b63b48] hover:bg-[#fbeeed] cursor-pointer'
-                          }`}
-                          title={
-                            currentUser?.id === u.id
-                              ? 'Tidak dapat menghapus akun sendiri'
-                              : 'Hapus Akun'
-                          }
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#faf9fc] border-b border-[#e6e1eb] text-[#595562] uppercase tracking-wider font-bold">
+                  <tr>
+                    <th className="px-6 py-3.5">Email / Nama Pengguna</th>
+                    <th className="px-6 py-3.5">Peran</th>
+                    <th className="px-6 py-3.5">Status Akun</th>
+                    <th className="px-6 py-3.5">Terdaftar</th>
+                    <th className="px-6 py-3.5 text-right">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#e6e1eb]">
+                  {users.map((u) => (
+                    <tr key={u.id} className="hover:bg-[#faf9fc]/80 transition">
+                      <td className="px-6 py-4">
+                        <div className="font-bold text-[#24212b]">{u.email}</div>
+                        {((u as any).full_name || (u as any).identifier) && (
+                          <div className="text-[11px] text-[#595562] mt-0.5">
+                            {(u as any).full_name || 'Tanpa Nama'} {(u as any).identifier ? `(${(u as any).identifier})` : ''}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-6 py-4">
+                        <Badge variant={u.role === 'admin' ? 'purple' : u.role === 'umum' ? 'info' : 'royal'}>
+                          {u.role.toUpperCase()}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-4">
+                        <Badge variant={u.status === 'active' ? 'success' : 'danger'}>
+                          {u.status === 'active' ? 'AKTIF' : 'NONAKTIF'}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-4 text-gray-400">
+                        {new Date(u.created_at).toLocaleDateString('id-ID')}
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleTriggerResetPassword(u)}
+                            disabled={currentUser?.id === u.id}
+                            className={`p-1.5 rounded transition ${
+                              currentUser?.id === u.id
+                                ? 'text-gray-300 cursor-not-allowed'
+                                : 'text-gray-500 hover:text-[#583682] hover:bg-[#eae2f5] cursor-pointer'
+                            }`}
+                            title={currentUser?.id === u.id ? 'Ubah kata sandi via Pengaturan Profil' : 'Reset Kata Sandi'}
+                          >
+                            <KeyRound className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleToggleStatus(u)}
+                            disabled={currentUser?.id === u.id}
+                            className={`p-1.5 rounded transition ${
+                              currentUser?.id === u.id
+                                ? 'text-gray-300 cursor-not-allowed'
+                                : u.status === 'active'
+                                ? 'text-[#b63b48] hover:bg-[#fbeeed] cursor-pointer'
+                                : 'text-[#287a58] hover:bg-[#eaf4ef] cursor-pointer'
+                            }`}
+                            title={
+                              currentUser?.id === u.id
+                                ? 'Tidak dapat menonaktifkan akun sendiri'
+                                : u.status === 'active'
+                                ? 'Nonaktifkan Akun'
+                                : 'Aktifkan Akun'
+                            }
+                          >
+                            {u.status === 'active' ? <UserX className="w-4 h-4" /> : <UserCheck className="w-4 h-4" />}
+                          </button>
+                          <button
+                            onClick={() => handleDeleteUser(u)}
+                            disabled={currentUser?.id === u.id}
+                            className={`p-1.5 rounded transition ${
+                              currentUser?.id === u.id
+                                ? 'text-gray-300 cursor-not-allowed'
+                                : 'text-gray-500 hover:text-[#b63b48] hover:bg-[#fbeeed] cursor-pointer'
+                            }`}
+                            title={
+                              currentUser?.id === u.id
+                                ? 'Tidak dapat menghapus akun sendiri'
+                                : 'Hapus Akun'
+                            }
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <Pagination
+              currentPage={currentPage}
+              totalPages={Math.max(1, Math.ceil(totalUsers / pageSize))}
+              totalItems={totalUsers}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              itemLabel="pengguna"
+            />
+          </>
         )}
       </Card>
 
@@ -377,7 +419,7 @@ export const AdminUsersPage: React.FC = () => {
               required
               value={newAdminEmail}
               onChange={(e) => setNewAdminEmail(e.target.value)}
-              placeholder="admin@fia.kampus.ac.id"
+              placeholder="Email"
               helperText="Kata sandi sementara akan di-generate otomatis dan ditampilkan setelah akun dibuat."
             />
           </div>

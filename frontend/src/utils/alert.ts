@@ -1,8 +1,10 @@
 import Swal, { SweetAlertOptions } from 'sweetalert2';
 import { dispatchToast } from '../context/ToastContext';
+import { copyToClipboard } from './clipboard';
 
-// Base customized SweetAlert2 theme matching CAT Governance (FIA UNIRA Theme)
+// Base customized SweetAlert2 theme matching LOGIC: Leadership, Governance, Innovation, & Connectifity (FIA UNIRA Theme)
 const customSwal = Swal.mixin({
+  showDenyButton: false,
   customClass: {
     popup: 'rounded-xl border border-[#e6e1eb] shadow-2xl p-6 font-sans text-[#24212b]',
     title: 'font-display font-bold text-lg text-[#24212b] pt-1 tracking-tight',
@@ -100,20 +102,12 @@ export const alert = {
         </div>
       `,
       showCancelButton: true,
+      showDenyButton: false,
       confirmButtonText: '📋 Salin Kata Sandi',
       cancelButtonText: 'Selesai',
       focusConfirm: true,
       preConfirm: () => {
-        try {
-          navigator.clipboard.writeText(options.credentialValue);
-        } catch {
-          const textArea = document.createElement('textarea');
-          textArea.value = options.credentialValue;
-          document.body.appendChild(textArea);
-          textArea.select();
-          document.execCommand('copy');
-          document.body.removeChild(textArea);
-        }
+        copyToClipboard(options.credentialValue);
         return true;
       },
     }).then((result) => {
@@ -142,6 +136,7 @@ export const alert = {
       icon: options.icon || (isDangerous ? 'warning' : 'question'),
       iconColor: isDangerous ? '#dc2626' : '#583682',
       showCancelButton: true,
+      showDenyButton: false,
       confirmButtonText: options.confirmButtonText || (isDangerous ? 'Ya, Lanjutkan' : 'Konfirmasi'),
       cancelButtonText: options.cancelButtonText || 'Batal',
       customClass: {

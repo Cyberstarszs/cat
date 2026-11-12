@@ -84,11 +84,12 @@ describe('Advanced Invariants & Security Edge Cases', () => {
     if (exams.length > 0) {
       examId = exams[0].id;
     } else {
+      const adminUser = await pool.query("SELECT id FROM users WHERE role = 'admin' LIMIT 1;");
       const newExamRes = await pool.query(
-        `INSERT INTO exams (code, title, duration_minutes, passing_score, status)
-         VALUES ($1, $2, $3, $4, 'active')
+        `INSERT INTO exams (code, title, duration_minutes, passing_score, question_count, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, 'active', $6)
          RETURNING id;`,
-        [`TEST-${Date.now().toString().slice(-4)}`, 'Ujian Test Invariant', 60, 65]
+        [`TEST-${Date.now().toString().slice(-4)}`, 'Ujian Test Invariant', 60, 65, 10, adminUser.rows[0]?.id]
       );
       examId = newExamRes.rows[0].id;
       createdTempExam = true;
@@ -428,6 +429,6 @@ describe('Advanced Invariants & Security Edge Cases', () => {
     expect(res.statusCode).toBe(200);
     const body = JSON.parse(res.body);
     expect(body.status).toBe('ONLINE');
-    expect(body.app).toBe('CAT GOVERNANCE');
+    expect(body.app).toBe('LOGIC: Leadership, Governance, Innovation, & Connectifity');
   });
 });

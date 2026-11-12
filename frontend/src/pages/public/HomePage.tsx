@@ -71,7 +71,12 @@ export const HomePage: React.FC = () => {
         </div>
         <div className="minimal-hero-copy">
           <div className="eyebrow">FAKULTAS ILMU ADMINISTRASI · UNIVERSITAS MADURA</div>
-          <h1>CAT GOVERNANCE</h1>
+          <h1 className="hero-logic-brand" aria-label="LOGIC: Leadership, Governance, Innovation, &amp; Connectifity">
+            <span className="hero-logic-title">LOGIC</span>
+            <span className="hero-logic-subtitle">
+              Leadership, Governance, Innovation, &amp; Connectifity
+            </span>
+          </h1>
           <p>
             Tata kelola yang bersih bermula dari kejujuran yang diuji. Di Fakultas Ilmu Administrasi
             Universitas Madura, sistem ini memastikan setiap mahasiswa dinilai murni berdasarkan kecakapannya
@@ -100,7 +105,7 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 2. Solusi & Nilai Manfaat Nyata (Tentang CAT GOVERNANCE) */}
+      {/* 2. Solusi & Nilai Manfaat Nyata (Tentang LOGIC: Leadership, Governance, Innovation, & Connectifity) */}
       <section className="lp-quick lp-section" id="tentang">
         <div className="lp-section-heading">
           <div className="eyebrow">KOMITMEN MUTU FIA</div>
@@ -187,7 +192,7 @@ export const HomePage: React.FC = () => {
                     </span>
                     <span>
                       <Shield className="w-3.5 h-3.5 text-[#583682]" />
-                      <b>Batas: {Math.round(sess.passing_score || 70)}</b>
+                      <b>Sertifikasi Langsung</b>
                     </span>
                   </div>
 
@@ -248,7 +253,7 @@ export const HomePage: React.FC = () => {
             ],
             [
               'Penerbitan Sertifikat Resmi',
-              'Peserta yang melampaui nilai ambang batas langsung memperoleh akses unduhan sertifikat digital berstempel Dekan FIA UNIRA.',
+              'Setiap peserta yang menyelesaikan ujian langsung memperoleh akses unduhan sertifikat digital berstempel Dekan FIA UNIRA.',
             ],
           ].map((item, index) => (
             <article key={item[0]}>
@@ -343,8 +348,7 @@ export const HomePage: React.FC = () => {
             Sertifikat Resmi Fakultas Ilmu Administrasi
           </h2>
           <p>
-            Kelulusan di CAT Governance bukan sekadar formalitas. Lembar sertifikat bertanda tangan Dekan FIA UNIRA
-            ini membuktikan bahwa Anda telah menyelesaikan ujian berstandar tata kelola dengan hasil murni kerja keras sendiri.
+            Kelulusan di LOGIC (Leadership, Governance, Innovation, & Connectifity) bukan sekadar formalitas. Lembar sertifikat resmi berstandar ini membuktikan bahwa Anda telah menyelesaikan asesmen kompetensi dengan hasil murni kerja keras sendiri.
           </p>
           <button
             type="button"

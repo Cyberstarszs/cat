@@ -1,3 +1,5 @@
+import QRCode from 'qrcode';
+import { env } from '../../config/env.js';
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { pool } from '../../db/connection.js';
@@ -121,7 +123,15 @@ export const certificateRoutes: FastifyPluginAsync = async (fastify: FastifyInst
         throw new AppError('NOT_FOUND'); // Anti-IDOR (INV-14)
       }
 
-      return reply.send({ certificate: cert });
+      const cleanBase = env.BASE_URL.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '');
+      const verifyUrl = `${cleanBase}/verify/${cert.verification_code}`;
+      let qrCodeUrl = '';
+      try {
+        qrCodeUrl = await QRCode.toDataURL(verifyUrl, { width: 300, margin: 1, errorCorrectionLevel: 'H' });
+      } catch (err) {
+        console.warn('QR Code generation failed:', err);
+      }
+      return reply.send({ certificate: { ...cert, qr_code_url: qrCodeUrl } });
     },
   });
 

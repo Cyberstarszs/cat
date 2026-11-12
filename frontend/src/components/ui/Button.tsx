@@ -47,13 +47,17 @@ export const Button: React.FC<ButtonProps> = ({
       {...props}
     >
       {isLoading ? (
-        <Loader2 className="w-4 h-4 animate-spin" />
+        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
       ) : (
-        <>
-          {leftIcon && <span className="shrink-0">{leftIcon}</span>}
-          <span>{children}</span>
-          {rightIcon && <span className="shrink-0">{rightIcon}</span>}
-        </>
+        <span className="inline-flex items-center justify-center gap-2 max-w-full">
+          {leftIcon && <span className="shrink-0 inline-flex items-center justify-center">{leftIcon}</span>}
+          {typeof children === 'string' || typeof children === 'number' ? (
+            <span className="truncate">{children}</span>
+          ) : (
+            <span className="inline-flex items-center justify-center gap-1.5">{children}</span>
+          )}
+          {rightIcon && <span className="shrink-0 inline-flex items-center justify-center">{rightIcon}</span>}
+        </span>
       )}
     </button>
   );

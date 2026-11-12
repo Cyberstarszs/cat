@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { CardSkeleton } from '../../components/ui/Skeleton';
 import { EmptyState, ErrorAlert } from '../../components/ui/EmptyState';
+import { Pagination } from '../../components/ui/Pagination';
 import { Bell, CheckCircle2, Clock } from 'lucide-react';
 
 export interface NotificationsManagerViewProps {
@@ -20,6 +21,10 @@ export const NotificationsManagerView: React.FC<NotificationsManagerViewProps> =
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const fetchNotifs = async () => {
     setLoading(true);
@@ -82,8 +87,11 @@ export const NotificationsManagerView: React.FC<NotificationsManagerViewProps> =
             />
           </div>
         ) : (
-          <div className="divide-y divide-[#e6e1eb]">
-            {notifications.map((notif) => (
+          <>
+            <div className="divide-y divide-[#e6e1eb]">
+            {notifications
+              .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+              .map((notif) => (
               <div
                 key={notif.id}
                 className={`p-6 flex items-start justify-between gap-4 transition ${
@@ -119,7 +127,21 @@ export const NotificationsManagerView: React.FC<NotificationsManagerViewProps> =
               </div>
             ))}
           </div>
-        )}
+
+          <Pagination
+            currentPage={currentPage}
+            totalPages={Math.max(1, Math.ceil(notifications.length / pageSize))}
+            totalItems={notifications.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            itemLabel="notifikasi"
+          />
+        </>
+      )}
       </Card>
     </div>
   );

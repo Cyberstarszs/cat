@@ -167,7 +167,7 @@ export const ExamItemAnalysisTab: React.FC = () => {
           <div className="bg-white border border-[#e6e1eb] p-3 rounded-xl shadow-xs">
             <div className="text-[11px] text-[#595562] font-medium">Rata-rata Nilai</div>
             <div className="text-xl font-bold text-[#583682] mt-1">{stats.average_score}</div>
-            <div className="text-[10px] text-gray-400 mt-0.5">Batas: {analysisData?.exam?.passing_score}</div>
+            <div className="text-[10px] text-[#287a58] mt-0.5">Sertifikasi Otomatis</div>
           </div>
 
           <div className="bg-white border border-[#e6e1eb] p-3 rounded-xl shadow-xs">
@@ -195,13 +195,13 @@ export const ExamItemAnalysisTab: React.FC = () => {
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-sm">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none z-10" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari soal"
-            className="w-full !pl-10 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#583682]"
+            placeholder="Cari..."
+            className="w-full !pl-11 pr-3 py-2 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#583682] transition"
           />
         </div>
 

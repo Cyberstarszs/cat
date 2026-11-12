@@ -92,7 +92,7 @@ export const LoginPage: React.FC = () => {
           <img
             className="auth-card-logo"
             src={logoImg}
-            alt="CAT Governance FIA Universitas Madura"
+            alt="LOGIC FIA Universitas Madura"
           />
           <h1 className="auth-card-title">Masuk ke Ruang Ujian</h1>
           <p className="auth-card-subtitle">
@@ -179,9 +179,9 @@ export const LoginPage: React.FC = () => {
         </form>
       </section>
 
-      <div className="auth-caption">CAT • ASSESSMENT • GOVERNANCE</div>
+      <div className="auth-caption">LOGIC • ASSESSMENT • GOVERNANCE</div>
       <small className="auth-copyright">
-        © 2026 CAT GOVERNANCE · Fakultas Ilmu Administrasi, Universitas Madura
+        © 2026 LOGIC: Leadership, Governance, Innovation, & Connectifity · Fakultas Ilmu Administrasi, Universitas Madura
       </small>
     </main>
   );

@@ -2,12 +2,34 @@ import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { ApiErrorResponse } from '../types';
 
 function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined' && window.location.hostname) {
-    const host = window.location.hostname;
-    if (host !== 'localhost' && host !== '127.0.0.1') {
-      return 'http://' + host + ':3000/api/v1';
+  // When running in the browser, always ensure LAN/WAN clients route through the server:
+  if (typeof window !== 'undefined') {
+    const customUrl = import.meta.env.VITE_API_URL;
+    if (customUrl) {
+      // If explicitly configured with relative path (e.g. '/api/v1')
+      if (customUrl.startsWith('/')) {
+        return customUrl;
+      }
+      try {
+        const parsed = new URL(customUrl);
+        // If configured as localhost/127.0.0.1, but browser is accessed via LAN IP (e.g. 192.168.x.x) or domain:
+        // Automatically use relative '/api/v1' so requests route through Vite dev server proxy / reverse proxy
+        if (
+          (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') &&
+          window.location.hostname !== 'localhost' &&
+          window.location.hostname !== '127.0.0.1'
+        ) {
+          return '/api/v1';
+        }
+        return customUrl;
+      } catch {
+        return '/api/v1';
+      }
     }
+    // Default in browser: always use relative path '/api/v1'
+    return '/api/v1';
   }
+
   return import.meta.env.VITE_API_URL || 'http://localhost:3000/api/v1';
 }
 
@@ -21,7 +43,6 @@ export const apiClient = axios.create({
   timeout: 30000,
   withCredentials: true,
 });
-
 
 // Interceptor: Otomatis sisipkan Bearer token jika ada
 apiClient.interceptors.request.use(
@@ -102,14 +123,17 @@ apiClient.interceptors.response.use(
             }
             return apiClient(originalRequest);
           }
-        } catch (refreshErr) {
+        } catch (refreshErr: any) {
           processQueue(refreshErr, null);
-          localStorage.removeItem('cat_token');
-          localStorage.removeItem('cat_user');
-          localStorage.removeItem('cat_profile');
+          const isAuthFailure = refreshErr?.response?.status === 401 || refreshErr?.response?.status === 403;
+          if (isAuthFailure) {
+            localStorage.removeItem('cat_token');
+            localStorage.removeItem('cat_user');
+            localStorage.removeItem('cat_profile');
 
-          if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
-            window.location.href = '/login';
+            if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+              window.location.href = '/login';
+            }
           }
           return Promise.reject(refreshErr);
         } finally {

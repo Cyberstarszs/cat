@@ -10,6 +10,7 @@ import { Modal } from '../../components/ui/Modal';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ErrorAlert } from '../../components/ui/EmptyState';
 import { alert } from '../../utils/alert';
+import { playViolationAlarmSound } from '../../utils/audio';
 import logoImg from '../../assets/cat-governance-logo.png';
 import {
   Clock,
@@ -47,12 +48,19 @@ export const ExamRoomPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>('base');
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [violationCount, setViolationCount] = useState<number>(0);
+  const [violationModalOpen, setViolationModalOpen] = useState<boolean>(false);
+  const [fullscreenLocked, setFullscreenLocked] = useState<boolean>(false);
 
   // Client sequence for idempotent updates
   const clientSeqRef = useRef<number>(1);
   const submittingRef = useRef<boolean>(false);
   const hasExpiredRef = useRef<boolean>(false);
   const targetDeadlineRef = useRef<number | null>(null);
+  const pendingSyncRef = useRef<{ questionId: string; optionId: string | null; seq: number } | null>(null);
+  const violationCountRef = useRef<number>(0);
+  const lastViolationTimeRef = useRef<number>(0);
+  const hasMountedFsRef = useRef<boolean>(false);
 
   // Prevent accidental tab closure or navigation during active exam
   useEffect(() => {
@@ -113,32 +121,84 @@ export const ExamRoomPage: React.FC = () => {
     loadAttempt();
   }, [attemptId, navigate]);
 
-  // Anti-cheat & Telemetry: blur & focus listeners
-  useEffect(() => {
-    if (!attemptId) return;
+  // Helper pemicu pelanggaran integritas (Audio alarm + Catat event + Modal peringatan)
+  const triggerViolation = useCallback(
+    (type: 'tab_switch' | 'fullscreen_exit' | 'window_blur', reason?: string) => {
+      if (loading || submittingRef.current || hasExpiredRef.current) return;
+      const now = Date.now();
+      if (now - lastViolationTimeRef.current < 1500) return; // Debounce 1.5s
+      lastViolationTimeRef.current = now;
 
-    const handleBlur = () => {
-      attemptService.recordEvent(attemptId, 'blur').catch(() => {});
+      const nextCount = violationCountRef.current + 1;
+      violationCountRef.current = nextCount;
+      setViolationCount(nextCount);
+
+      // Suara alarm peringatan Web Audio API
+      playViolationAlarmSound();
+
+      // Catat ke server
+      if (attemptId) {
+        attemptService.recordEvent(attemptId, type, { count: nextCount, reason }).catch(() => {});
+      }
+
+      setViolationModalOpen(true);
+    },
+    [loading, attemptId]
+  );
+
+  // Level 1: Anti-Cheat Suite - Pindah Tab & Kehilangan Fokus Window
+  useEffect(() => {
+    if (!attemptId || loading) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        triggerViolation('tab_switch', 'Peralihan tab / minimize browser');
+      } else if (document.visibilityState === 'visible') {
+        // Bunyikan alarm saat peserta kembali ke tab
+        playViolationAlarmSound();
+      }
     };
 
-    const handleFocus = () => {
+    const handleWindowBlur = () => {
+      triggerViolation('window_blur', 'Jendela browser kehilangan fokus');
+    };
+
+    const handleWindowFocus = () => {
       attemptService.recordEvent(attemptId, 'focus').catch(() => {});
     };
 
-    window.addEventListener('blur', handleBlur);
-    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
 
     return () => {
-      window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
     };
-  }, [attemptId]);
+  }, [attemptId, loading, triggerViolation]);
 
   // Submit attempt handler with synchronous double-submit protection
   const handleFinishExam = useCallback(async () => {
     if (!attemptId || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitting(true);
+
+    // Flush jawaban menggantung sebelum submit akhir ke backend
+    if (pendingSyncRef.current) {
+      try {
+        await attemptService.autosaveAnswer(attemptId, {
+          attempt_question_id: pendingSyncRef.current.questionId,
+          selected_option_id: pendingSyncRef.current.optionId,
+          is_flagged: false,
+          client_seq: pendingSyncRef.current.seq,
+        });
+        pendingSyncRef.current = null;
+      } catch (flushErr) {
+        console.warn('Gagal sinkronisasi akhir sebelum submit:', flushErr);
+      }
+    }
+
     try {
       const res = await attemptService.finishAttempt(attemptId);
       navigate(`/results/latest?resultId=${res.result_id}`);
@@ -185,6 +245,42 @@ export const ExamRoomPage: React.FC = () => {
     };
   }, [loading, handleFinishExam]);
 
+  // Sinkronisasi status & perpanjangan waktu dari pengawas secara berkala (Heartbeat Sync 20s)
+  useEffect(() => {
+    if (loading || !attemptId) return;
+
+    const syncHeartbeat = async () => {
+      if (submittingRef.current || hasExpiredRef.current) return;
+      try {
+        const fresh = await attemptService.getAttempt(attemptId);
+        if (fresh.status === 'void') {
+          hasExpiredRef.current = true;
+          await alert.info('Sesi Ujian Dibatalkan', 'Percobaan pengerjaan sesi ujian ini telah dibatalkan oleh panitia/pengawas.');
+          navigate('/dashboard', { replace: true });
+          return;
+        }
+        if (fresh.status === 'submitted' || fresh.status === 'auto_submitted') {
+          hasExpiredRef.current = true;
+          navigate(`/results/latest?resultId=${fresh.result_id || ''}`);
+          return;
+        }
+        if (typeof fresh.time_remaining_seconds === 'number') {
+          const newTarget = Date.now() + fresh.time_remaining_seconds * 1000;
+          // Perbarui deadline jika waktu bertambah akibat perpanjangan waktu pengawas (> 3 detik)
+          if (newTarget - (targetDeadlineRef.current || 0) > 3000) {
+            targetDeadlineRef.current = newTarget;
+            setTimeRemaining(fresh.time_remaining_seconds);
+          }
+        }
+      } catch (err) {
+        // Abaikan kendala jaringan sesaat pada heartbeat latar belakang
+      }
+    };
+
+    const heartbeatTimer = setInterval(syncHeartbeat, 20000);
+    return () => clearInterval(heartbeatTimer);
+  }, [loading, attemptId, navigate]);
+
   // Format seconds into HH:MM:SS (strictly non-negative)
   const formatTime = (seconds: number) => {
     const safeSec = Math.max(0, Math.floor(seconds));
@@ -207,6 +303,7 @@ export const ExamRoomPage: React.FC = () => {
 
     setSavingStatus('saving');
     const seq = ++clientSeqRef.current;
+    pendingSyncRef.current = { questionId: currentQ.id, optionId, seq };
 
     try {
       await attemptService.autosaveAnswer(attemptId, {
@@ -216,6 +313,7 @@ export const ExamRoomPage: React.FC = () => {
         client_seq: seq,
       });
       if (clientSeqRef.current === seq) {
+        pendingSyncRef.current = null;
         setSavingStatus('saved');
       }
     } catch (err) {
@@ -226,30 +324,127 @@ export const ExamRoomPage: React.FC = () => {
     }
   }, [attemptId, questions, currentIndex]);
 
-  // Toggle Fullscreen mode for maximum exam focus
+  // Otomatis sinkronisasi ulang jika autosave sebelumnya gagal akibat kendala jaringan
+  useEffect(() => {
+    if (savingStatus !== 'error' || !attemptId || !pendingSyncRef.current) return;
+    const retryTimer = setTimeout(async () => {
+      if (!pendingSyncRef.current || !attemptId) return;
+      const { questionId, optionId, seq } = pendingSyncRef.current;
+      setSavingStatus('saving');
+      try {
+        await attemptService.autosaveAnswer(attemptId, {
+          attempt_question_id: questionId,
+          selected_option_id: optionId,
+          is_flagged: false,
+          client_seq: seq,
+        });
+        if (pendingSyncRef.current?.seq === seq) {
+          pendingSyncRef.current = null;
+          setSavingStatus('saved');
+        }
+      } catch (err) {
+        console.warn('Retry autosave failed:', err);
+        setSavingStatus('error');
+      }
+    }, 3000);
+    return () => clearTimeout(retryTimer);
+  }, [savingStatus, attemptId]);
+
+  // Toggle Fullscreen mode & Strict Fullscreen Enforcement
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
       setIsFullscreen(true);
+      setFullscreenLocked(false);
     } else {
       document.exitFullscreen().catch(() => {});
       setIsFullscreen(false);
     }
   };
 
+  // Level 1: Strict Fullscreen Listener
   useEffect(() => {
     const handleFsChange = () => {
-      setIsFullscreen(!!document.fullscreenElement);
+      const isFs = !!document.fullscreenElement;
+      setIsFullscreen(isFs);
+
+      if (!isFs) {
+        // Jika keluar fullscreen saat pengerjaan aktif:
+        if (!loading && !submittingRef.current && !hasExpiredRef.current && hasMountedFsRef.current) {
+          setFullscreenLocked(true);
+          triggerViolation('fullscreen_exit', 'Keluar dari mode layar penuh (Fullscreen)');
+        }
+      } else {
+        setFullscreenLocked(false);
+        hasMountedFsRef.current = true;
+      }
     };
+
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => document.removeEventListener('fullscreenchange', handleFsChange);
-  }, []);
+  }, [loading, triggerViolation]);
 
-  // Keyboard navigation & quick answer shortcuts for participant ergonomics
+  // Otomatis minta fullscreen saat sesi ujian pertama kali selesai dimuat
+  useEffect(() => {
+    if (!loading && attempt && !document.fullscreenElement && !hasMountedFsRef.current) {
+      setFullscreenLocked(true);
+    }
+  }, [loading, attempt]);
+
+  // Level 1: Anti-Copy, Anti-Paste, Anti-Context Menu, DevTools Blocking & Keyboard Shortcuts
   useEffect(() => {
     if (loading || finishModalOpen) return;
 
+    // Blokir Salin & Tempel
+    const handleClipboard = (e: ClipboardEvent) => {
+      e.preventDefault();
+      playViolationAlarmSound();
+      if (attemptId) {
+        attemptService.recordEvent(attemptId, 'copy_attempt', { action: e.type }).catch(() => {});
+      }
+    };
+
+    // Blokir Klik Kanan
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+      playViolationAlarmSound();
+      if (attemptId) {
+        attemptService.recordEvent(attemptId, 'copy_attempt', { action: 'contextmenu' }).catch(() => {});
+      }
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      // 1. Blokir DevTools F12
+      if (e.key === 'F12') {
+        e.preventDefault();
+        playViolationAlarmSound();
+        if (attemptId) {
+          attemptService.recordEvent(attemptId, 'devtools_attempt', { key: 'F12' }).catch(() => {});
+        }
+        return;
+      }
+
+      // 2. Blokir shortcut DevTools (Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C)
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        playViolationAlarmSound();
+        if (attemptId) {
+          attemptService.recordEvent(attemptId, 'devtools_attempt', { key: e.key }).catch(() => {});
+        }
+        return;
+      }
+
+      // 3. Blokir Copy-Paste, Save, Print & View Source (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+U, Ctrl+P, Ctrl+S)
+      if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'u', 'p', 's'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        playViolationAlarmSound();
+        if (attemptId) {
+          attemptService.recordEvent(attemptId, 'copy_attempt', { key: e.key }).catch(() => {});
+        }
+        return;
+      }
+
+      // 4. Navigasi keyboard & shortcut cepat pilihan jawaban A-E
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
         return;
       }
@@ -275,9 +470,20 @@ export const ExamRoomPage: React.FC = () => {
       }
     };
 
+    window.addEventListener('copy', handleClipboard);
+    window.addEventListener('cut', handleClipboard);
+    window.addEventListener('paste', handleClipboard);
+    window.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [loading, finishModalOpen, currentIndex, questions]);
+
+    return () => {
+      window.removeEventListener('copy', handleClipboard);
+      window.removeEventListener('cut', handleClipboard);
+      window.removeEventListener('paste', handleClipboard);
+      window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [loading, finishModalOpen, currentIndex, questions, attemptId]);
 
   if (loading) {
     return (
@@ -316,7 +522,7 @@ export const ExamRoomPage: React.FC = () => {
       {/* 1. Compact CAT Header (52px height) */}
       <header className="h-[52px] bg-[#352148] text-white px-3 sm:px-5 flex items-center justify-between border-b border-[#4d3363] shrink-0 z-30">
         <div className="flex items-center gap-3">
-          <img src={logoImg} alt="CAT GOVERNANCE" className="h-7 w-auto brightness-0 invert" />
+          <img src={logoImg} alt="LOGIC Logo" className="h-8 w-auto brightness-0 invert" />
           <div className="hidden sm:block border-l border-[#59466f] pl-3">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#bda8d6] block leading-tight">
               FIA UNIVERSITAS MADURA · CAT
@@ -362,6 +568,24 @@ export const ExamRoomPage: React.FC = () => {
               A+
             </button>
           </div>
+
+          {/* Integrity Security Status Badge */}
+          {violationCount === 0 ? (
+            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-[5px] bg-[#452d5e] border border-emerald-500/40 text-emerald-300 text-[11px] font-medium" title="Mode Ujian Aman: Tertib di bilik ujian">
+              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Aman</span>
+            </div>
+          ) : violationCount < 3 ? (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-[5px] bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-bold" title="Peringatan peralihan layar terdeteksi">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+              <span>{violationCount}/3 Peringatan</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 px-2 py-1 rounded-[5px] bg-red-600 border border-red-700 text-white text-[11px] font-extrabold animate-pulse" title="Pelanggaran kritis tercatat di monitor pengawas">
+              <AlertTriangle className="w-3.5 h-3.5 text-white" />
+              <span>{violationCount}x Kritis</span>
+            </div>
+          )}
 
           {/* Fullscreen Button */}
           <button
@@ -794,6 +1018,118 @@ export const ExamRoomPage: React.FC = () => {
               Kirim Jawaban <Send className="w-3.5 h-3.5 ml-1.5" />
             </Button>
           </div>
+        </div>
+      </Modal>
+
+      {/* Strict Fullscreen Lockout Overlay */}
+      {fullscreenLocked && !loading && !submitting && (
+        <div className="fixed inset-0 z-[9999] bg-[#1a1721]/92 backdrop-blur-md flex flex-col items-center justify-center p-6 text-white text-center">
+          <div className="max-w-md w-full bg-[#242031] border border-[#4d4463] p-7 rounded-2xl shadow-2xl space-y-4">
+            <div className="w-14 h-14 rounded-full bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto">
+              <Maximize2 className="w-7 h-7 animate-pulse" />
+            </div>
+            <div>
+              <h3 className="font-display font-bold text-lg text-white">Mode Layar Penuh Diwajibkan</h3>
+              <p className="text-xs text-[#bda8d6] mt-2 leading-relaxed">
+                Sistem CAT menerapkan pengawasan ketat. Anda wajib berada dalam mode layar penuh (Full Screen) selama ujian berlangsung untuk mencegah kecurangan.
+              </p>
+            </div>
+            {violationCount > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-2.5 text-xs text-amber-300 font-medium">
+                Catatan Integritas: Terdeteksi {violationCount} kali keluar layar / peralihan tab.
+              </div>
+            )}
+            <Button
+              variant="primary"
+              onClick={() => {
+                document.documentElement.requestFullscreen().catch(() => {});
+                setFullscreenLocked(false);
+              }}
+              className="w-full bg-[#583682] hover:bg-[#462b68] border-[#583682] text-white font-bold h-10 text-xs shadow-md cursor-pointer"
+            >
+              Aktifkan Layar Penuh & Lanjutkan Ujian
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Violation Warning Modal (3x Strikes with Web Audio Alert) */}
+      <Modal
+        isOpen={violationModalOpen}
+        onClose={() => {
+          setViolationModalOpen(false);
+          if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(() => {});
+            setFullscreenLocked(false);
+          }
+        }}
+        maxWidth="md"
+        title=""
+      >
+        <div className="text-center p-3 space-y-4">
+          <div
+            className={`w-14 h-14 rounded-full mx-auto flex items-center justify-center ${
+              violationCount >= 3
+                ? 'bg-red-100 text-red-600 animate-bounce'
+                : 'bg-amber-100 text-amber-700'
+            }`}
+          >
+            <AlertTriangle className="w-7 h-7" />
+          </div>
+
+          <div>
+            <h3 className="font-display font-bold text-lg text-[#24212b]">
+              {violationCount >= 3 ? '🚨 Peringatan Kritis Integritas Ujian!' : '⚠️ Peringatan Pelanggaran Layar!'}
+            </h3>
+            <div className="mt-2 text-xs text-[#595562] leading-relaxed">
+              {violationCount === 1 && (
+                <p>
+                  <b>Peringatan ke-1 dari 3:</b> Anda terdeteksi berpindah tab atau meninggalkan jendela bilik ujian. Segala aktivitas peralihan layar dicatat secara otomatis oleh sistem pengawas ruangan.
+                </p>
+              )}
+              {violationCount === 2 && (
+                <p className="text-amber-800">
+                  <b>Peringatan ke-2 dari 3:</b> DILARANG KERAS membuka tab lain atau mencari contekan! Satu pelanggaran lagi bilik ujian Anda akan ditandai berisiko tinggi di monitor pengawas.
+                </p>
+              )}
+              {violationCount >= 3 && (
+                <p className="text-red-700 font-semibold">
+                  <b>Batas Toleransi Habis ({violationCount}/3):</b> Anda telah terdeteksi melakukan peralihan layar berulang kali. Catatan pelanggaran Anda kini ditandai merah menyala di layar pantau pengawas ruangan.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="p-3 bg-[#faf9fc] border border-[#e6e1eb] rounded-lg text-xs text-[#706a7c] flex items-center justify-between">
+            <span>Status Akumulasi Peringatan:</span>
+            <span
+              className={`font-mono font-bold px-2 py-0.5 rounded text-[11px] ${
+                violationCount >= 3
+                  ? 'bg-red-600 text-white animate-pulse'
+                  : 'bg-amber-100 text-amber-800 border border-amber-300'
+              }`}
+            >
+              {violationCount} dari 3 Toleransi
+            </span>
+          </div>
+
+          <Button
+            variant="primary"
+            onClick={() => {
+              setViolationModalOpen(false);
+              if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+                setFullscreenLocked(false);
+              }
+            }}
+            className={`w-full text-xs font-bold h-9.5 ${
+              violationCount >= 3
+                ? 'bg-red-600 hover:bg-red-700 border-red-600 text-white'
+                : 'bg-[#583682] hover:bg-[#462b68] border-[#583682] text-white'
+            }`}
+          >
+            Saya Mengerti & Kembali Mengerjakan
+          </Button>
         </div>
       </Modal>
     </div>

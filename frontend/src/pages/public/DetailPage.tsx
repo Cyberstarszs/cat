@@ -128,8 +128,8 @@ export const DetailPage: React.FC = () => {
               <Award className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-[10px] text-[#595562] uppercase font-bold">Ambang Batas</div>
-              <div className="font-bold text-sm text-[#24212b]">{exam.passing_score} / 100</div>
+              <div className="text-[10px] text-[#595562] uppercase font-bold">Sertifikasi</div>
+              <div className="font-bold text-sm text-[#24212b]">Penerbitan Otomatis</div>
             </div>
           </div>
 

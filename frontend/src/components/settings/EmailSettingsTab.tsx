@@ -9,6 +9,7 @@ import { Card } from '../ui/Card';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
 import { Badge } from '../ui/Badge';
+import { Pagination } from '../ui/Pagination';
 import { useToast } from '../../context/ToastContext';
 import {
   Mail,
@@ -27,6 +28,7 @@ import {
   Zap,
   FileCheck2,
   ListOrdered,
+  Lock,
 } from 'lucide-react';
 
 export const EmailSettingsTab: React.FC = () => {
@@ -71,6 +73,11 @@ export const EmailSettingsTab: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
+  // Outbox pagination
+  const [outboxPage, setOutboxPage] = useState(1);
+  const [outboxPageSize, setOutboxPageSize] = useState(10);
+  const [outboxTotal, setOutboxTotal] = useState(0);
+
   // Fetch SMTP Settings
   const fetchSettings = async () => {
     setLoading(true);
@@ -87,23 +94,27 @@ export const EmailSettingsTab: React.FC = () => {
     }
   };
 
-  // Fetch Outbox
+  // Fetch Outbox with real server pagination
   const fetchOutbox = useCallback(async () => {
     setOutboxLoading(true);
     try {
-      const params: { limit?: number; offset?: number; status?: string } = { limit: 25, offset: 0 };
+      const params: { limit?: number; offset?: number; status?: string } = {
+        limit: outboxPageSize,
+        offset: (outboxPage - 1) * outboxPageSize,
+      };
       if (statusFilter !== 'all') {
         params.status = statusFilter;
       }
       const res = await settingsService.getEmailOutbox(params);
       setOutboxItems(res.items);
       setOutboxStats(res.stats);
+      setOutboxTotal(res.meta?.total ?? res.stats?.total_count ?? 0);
     } catch (err: any) {
       showToast(err?.response?.data?.message || 'Gagal memuat antrean outbox email', 'error');
     } finally {
       setOutboxLoading(false);
     }
-  }, [statusFilter, showToast]);
+  }, [outboxPage, outboxPageSize, statusFilter, showToast]);
 
   useEffect(() => {
     fetchSettings();
@@ -199,9 +210,9 @@ export const EmailSettingsTab: React.FC = () => {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* 1. Header Banner & Anti-Spam Architecture Explanation */}
-      <Card hasShadow className="border-l-4 border-l-[#583682] bg-gradient-to-r from-[#faf9fc] to-white">
+      <Card hasShadow className="border-l-4 border-l-[#583682] bg-gradient-to-r from-[#faf9fc] to-white p-5">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
@@ -227,23 +238,29 @@ export const EmailSettingsTab: React.FC = () => {
         </div>
 
         {/* Protection Pills */}
-        <div className="mt-4 pt-3 border-t border-[#e6e1eb] grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div className="mt-4 pt-3 border-t border-[#e6e1eb] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
           <div className="flex items-center gap-2 text-[#24212b]">
             <ShieldCheck className="w-4 h-4 text-[#287a58] shrink-0" />
             <span>
-              <strong>Anti-Spam Throttling:</strong> Jeda terkontrol {form.delay_between_emails_ms / 1000} detik
+              <strong>Anti-Ban Throttling:</strong> Jeda {form.delay_between_emails_ms / 1000}s + Jitter acak
             </span>
           </div>
           <div className="flex items-center gap-2 text-[#24212b]">
-            <Zap className="w-4 h-4 text-[#583682] shrink-0" />
+            <Lock className="w-4 h-4 text-[#583682] shrink-0" />
             <span>
-              <strong>Background Outbox:</strong> Non-blocking, ujian tetap kilat (&lt;20ms)
+              <strong>Gmail Quota Guard:</strong> Pelindung batas 500 email/hari
+            </span>
+          </div>
+          <div className="flex items-center gap-2 text-[#24212b]">
+            <Zap className="w-4 h-4 text-[#a96817] shrink-0" />
+            <span>
+              <strong>Circuit Breaker:</strong> Auto-pause saat rate limit 421/550
             </span>
           </div>
           <div className="flex items-center gap-2 text-[#24212b]">
             <FileCheck2 className="w-4 h-4 text-[#287a58] shrink-0" />
             <span>
-              <strong>Idempotensi Sertifikat:</strong> Mencegah email ganda / duplikat
+              <strong>Zero-Bounce Shield:</strong> Validasi sintaks email ketat
             </span>
           </div>
         </div>
@@ -251,7 +268,7 @@ export const EmailSettingsTab: React.FC = () => {
 
       {/* 2. SMTP Server Configuration Form */}
       <form onSubmit={handleSave} className="space-y-6">
-        <Card hasShadow className="space-y-6">
+        <Card hasShadow className="p-5 space-y-6">
           <div className="flex items-center justify-between pb-3 border-b border-[#e6e1eb]">
             <div className="flex items-center gap-2">
               <Server className="w-4 h-4 text-[#583682]" />
@@ -278,7 +295,7 @@ export const EmailSettingsTab: React.FC = () => {
                 name="host"
                 value={form.host}
                 onChange={handleChange}
-                placeholder="smtp.example.com"
+                placeholder="Host"
                 helperText="Domain server email internal kampus atau relay mail provider."
                 required={form.enabled}
               />
@@ -290,7 +307,7 @@ export const EmailSettingsTab: React.FC = () => {
                 type="number"
                 value={form.port}
                 onChange={handleChange}
-                placeholder="587"
+                placeholder="Port"
                 helperText="Umumnya 587 (STARTTLS/TLS) atau 465 (SSL)."
                 required={form.enabled}
               />
@@ -304,7 +321,7 @@ export const EmailSettingsTab: React.FC = () => {
                 name="user"
                 value={form.user}
                 onChange={handleChange}
-                placeholder="Username SMTP"
+                placeholder="Username"
                 helperText="Akun otentikasi resmi kampus."
                 leftIcon={<Mail className="w-4 h-4" />}
                 required={form.enabled}
@@ -317,7 +334,7 @@ export const EmailSettingsTab: React.FC = () => {
                 type="password"
                 value={form.pass}
                 onChange={handleChange}
-                placeholder="Kata sandi"
+                placeholder="Sandi"
                 helperText="Kosongkan jika tidak ingin mengubah kata sandi tersimpan."
                 leftIcon={<KeyRound className="w-4 h-4" />}
               />
@@ -331,7 +348,7 @@ export const EmailSettingsTab: React.FC = () => {
                 name="from_name"
                 value={form.from_name}
                 onChange={handleChange}
-                placeholder="Nama pengirim"
+                placeholder="Nama"
                 helperText="Nama institusi yang tampil di kotak masuk mahasiswa."
               />
             </div>
@@ -342,7 +359,7 @@ export const EmailSettingsTab: React.FC = () => {
                 type="email"
                 value={form.from_email}
                 onChange={handleChange}
-                placeholder="Email pengirim"
+                placeholder="Email"
                 helperText="Harus sesuai dengan domain email resmi."
                 required={form.enabled}
               />
@@ -354,7 +371,7 @@ export const EmailSettingsTab: React.FC = () => {
                 type="email"
                 value={form.reply_to || ''}
                 onChange={handleChange}
-                placeholder="Email balasan"
+                placeholder="Reply-to"
                 helperText="Tujuan jika mahasiswa membalas email."
               />
             </div>
@@ -386,7 +403,7 @@ export const EmailSettingsTab: React.FC = () => {
             <p className="text-[11px] text-[#595562]">
               Ketika ratusan mahasiswa selesai ujian serentak, pengiriman ratusan email sekaligus dalam 1 detik
               dapat menyebabkan IP server kampus masuk blacklist (DNSBL) atau diblokir filter spam Google/Microsoft.
-              Sistem antrean CAT GOVERNANCE menggunakan laju bertahap:
+              Sistem antrean LOGIC: Leadership, Governance, Innovation, & Connectifity menggunakan laju bertahap:
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
@@ -436,7 +453,7 @@ export const EmailSettingsTab: React.FC = () => {
       </form>
 
       {/* 4. SMTP Connection & Delivery Test Box */}
-      <Card hasShadow className="space-y-4">
+      <Card hasShadow className="p-5 space-y-4">
         <div className="flex items-center justify-between pb-2 border-b border-[#e6e1eb]">
           <div className="flex items-center gap-2">
             <Send className="w-4 h-4 text-[#583682]" />
@@ -458,7 +475,7 @@ export const EmailSettingsTab: React.FC = () => {
               label="Email Penerima Uji Coba"
               value={testEmail}
               onChange={(e) => setTestEmail(e.target.value)}
-              placeholder="Email penerima"
+              placeholder="Email"
               leftIcon={<Mail className="w-4 h-4" />}
             />
           </div>
@@ -498,7 +515,7 @@ export const EmailSettingsTab: React.FC = () => {
       </Card>
 
       {/* 5. Outbox Monitor (Antrean Email Sertifikat) */}
-      <Card hasShadow className="space-y-4">
+      <Card hasShadow className="p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[#e6e1eb]">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
@@ -525,10 +542,24 @@ export const EmailSettingsTab: React.FC = () => {
           </div>
         </div>
 
+        {/* Circuit Breaker Notice if active */}
+        {outboxStats.circuit_breaker?.active && (
+          <div className="p-3 bg-[#fdf6ec] border border-[#e2d5bd] rounded flex items-center gap-3 text-xs text-[#a96817]">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <div>
+              <span className="font-bold">Perlindungan Anti-Ban Gmail Aktif: </span>
+              {outboxStats.circuit_breaker.reason} ({outboxStats.circuit_breaker.remainingSeconds} detik tersisa)
+            </div>
+          </div>
+        )}
+
         {/* Stats Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
           <div
-            onClick={() => setStatusFilter('all')}
+            onClick={() => {
+              setStatusFilter('all');
+              setOutboxPage(1);
+            }}
             className={`p-3 rounded border text-center cursor-pointer transition ${
               statusFilter === 'all'
                 ? 'bg-[#eae2f5] border-[#583682]'
@@ -544,7 +575,10 @@ export const EmailSettingsTab: React.FC = () => {
           </div>
 
           <div
-            onClick={() => setStatusFilter('sent')}
+            onClick={() => {
+              setStatusFilter('sent');
+              setOutboxPage(1);
+            }}
             className={`p-3 rounded border text-center cursor-pointer transition ${
               statusFilter === 'sent'
                 ? 'bg-[#eaf4ef] border-[#287a58]'
@@ -560,7 +594,23 @@ export const EmailSettingsTab: React.FC = () => {
           </div>
 
           <div
-            onClick={() => setStatusFilter('pending')}
+            className="p-3 rounded border text-center bg-[#faf9fc] border-[#e6e1eb]"
+            title="Total email berhasil dikirim dalam 24 jam terakhir (Batas aman akun Gmail personal adalah 480-500/hari)"
+          >
+            <span className="block text-[10px] font-bold uppercase tracking-wider text-[#583682]">
+              Gmail 24 Jam
+            </span>
+            <span className="font-display font-bold text-lg text-[#583682]">
+              {outboxStats.sent_last_24h || 0}
+              <span className="text-[10px] text-[#595562] font-normal"> / 500</span>
+            </span>
+          </div>
+
+          <div
+            onClick={() => {
+              setStatusFilter('pending');
+              setOutboxPage(1);
+            }}
             className={`p-3 rounded border text-center cursor-pointer transition ${
               statusFilter === 'pending'
                 ? 'bg-[#fdf6ec] border-[#a96817]'
@@ -576,7 +626,10 @@ export const EmailSettingsTab: React.FC = () => {
           </div>
 
           <div
-            onClick={() => setStatusFilter('sending')}
+            onClick={() => {
+              setStatusFilter('sending');
+              setOutboxPage(1);
+            }}
             className={`p-3 rounded border text-center cursor-pointer transition ${
               statusFilter === 'sending'
                 ? 'bg-[#eae2f5] border-[#754ead]'
@@ -592,7 +645,10 @@ export const EmailSettingsTab: React.FC = () => {
           </div>
 
           <div
-            onClick={() => setStatusFilter('failed')}
+            onClick={() => {
+              setStatusFilter('failed');
+              setOutboxPage(1);
+            }}
             className={`p-3 rounded border text-center cursor-pointer transition ${
               statusFilter === 'failed'
                 ? 'bg-[#fbeeed] border-[#b63b48]'
@@ -710,6 +766,20 @@ export const EmailSettingsTab: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        <Pagination
+          currentPage={outboxPage}
+          totalPages={Math.max(1, Math.ceil(outboxTotal / outboxPageSize))}
+          totalItems={outboxTotal}
+          pageSize={outboxPageSize}
+          pageSizeOptions={[5, 10, 20, 50]}
+          onPageChange={setOutboxPage}
+          onPageSizeChange={(newSize) => {
+            setOutboxPageSize(newSize);
+            setOutboxPage(1);
+          }}
+          itemLabel="antrean email"
+        />
       </Card>
     </div>
   );

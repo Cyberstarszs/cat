@@ -33,7 +33,7 @@ export const appealRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
       offset?: string;
     };
 
-    const limit = Math.min(Math.max(parseInt(query.limit || '25', 10), 1), 100);
+    const limit = Math.min(Math.max(parseInt(query.limit || '50', 10), 1), 500);
     const offset = Math.max(parseInt(query.offset || '0', 10), 0);
 
     const conditions: string[] = [];

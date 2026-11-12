@@ -1,3 +1,4 @@
+import { copyToClipboard } from '../../utils/clipboard';
 import React, { useEffect, useState } from 'react';
 import { userService } from '../../services';
 import { StudentProfile } from '../../types';
@@ -36,7 +37,11 @@ import {
   UserX,
 } from 'lucide-react';
 
-export const AdminParticipantsPage: React.FC = () => {
+export interface AdminParticipantsPageProps {
+  hideHeaderTitle?: boolean;
+}
+
+export const AdminParticipantsPage: React.FC<AdminParticipantsPageProps> = ({ hideHeaderTitle = false }) => {
   const { showToast } = useToast();
   const [students, setStudents] = useState<StudentProfile[]>([]);
   const [totalStudents, setTotalStudents] = useState(0);
@@ -49,6 +54,8 @@ export const AdminParticipantsPage: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<'all' | 'mahasiswa' | 'umum'>('all');
   const [institutionFilter, setInstitutionFilter] = useState('all');
   const [institutionsList, setInstitutionsList] = useState<string[]>([]);
+  const [cohortFilter, setCohortFilter] = useState('all');
+  const [cohortsList, setCohortsList] = useState<string[]>([]);
 
   // Pagination State
   const [page, setPage] = useState(1);
@@ -156,8 +163,18 @@ export const AdminParticipantsPage: React.FC = () => {
     }
   };
 
+  const loadCohorts = async () => {
+    try {
+      const data = await userService.getCohorts();
+      setCohortsList(data || []);
+    } catch {
+      setCohortsList(['2026', '2025', '2024', '2023', '2022', '2021', '2020']);
+    }
+  };
+
   useEffect(() => {
     loadInstitutions();
+    loadCohorts();
   }, []);
 
   // Debounce search input by 350ms
@@ -177,6 +194,7 @@ export const AdminParticipantsPage: React.FC = () => {
         search: debouncedSearch.trim() || undefined,
         role: roleFilter !== 'all' ? roleFilter : undefined,
         institution: institutionFilter !== 'all' ? institutionFilter : undefined,
+        cohort: cohortFilter !== 'all' ? cohortFilter : undefined,
         limit,
         offset: (page - 1) * limit,
       });
@@ -191,10 +209,15 @@ export const AdminParticipantsPage: React.FC = () => {
 
   useEffect(() => {
     fetchStudents();
-  }, [page, limit, debouncedSearch, roleFilter, institutionFilter]);
+  }, [page, limit, debouncedSearch, roleFilter, institutionFilter, cohortFilter]);
 
   const handleRoleFilterChange = (newRole: 'all' | 'mahasiswa' | 'umum') => {
     setRoleFilter(newRole);
+    setPage(1);
+  };
+
+  const handleCohortFilterChange = (newCohort: string) => {
+    setCohortFilter(newCohort);
     setPage(1);
   };
 
@@ -212,6 +235,7 @@ export const AdminParticipantsPage: React.FC = () => {
     setSearch('');
     setDebouncedSearch('');
     setRoleFilter('all');
+    setCohortFilter('all');
     setInstitutionFilter('all');
     setPage(1);
   };
@@ -219,7 +243,7 @@ export const AdminParticipantsPage: React.FC = () => {
   const totalPages = Math.max(1, Math.ceil(totalStudents / limit));
   const fromIndex = totalStudents === 0 ? 0 : (page - 1) * limit + 1;
   const toIndex = Math.min(page * limit, totalStudents);
-  const isFiltered = Boolean(search.trim() || roleFilter !== 'all' || institutionFilter !== 'all');
+  const isFiltered = Boolean(search.trim() || roleFilter !== 'all' || institutionFilter !== 'all' || cohortFilter !== 'all');
 
   const getPaginationPages = () => {
     const pages: (number | string)[] = [];
@@ -362,7 +386,7 @@ export const AdminParticipantsPage: React.FC = () => {
 
   const handleCopyNoticePassword = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyToClipboard(text);
       setCopiedNotice(true);
       setTimeout(() => setCopiedNotice(false), 2500);
       alert.toast('Kata sandi berhasil disalin!', 'success');
@@ -458,36 +482,69 @@ export const AdminParticipantsPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
-        <div>
-          <div className="eyebrow mb-1">DATA PESERTA</div>
-          <h1 className="font-display font-bold text-2xl text-[#24212b]">
-            Data Peserta Ujian
-          </h1>
-          <p className="text-xs text-[#595562] mt-0.5">
-            Kelola data peserta ujian dan impor massal CSV.
-          </p>
-        </div>
+      {!hideHeaderTitle && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e6e1eb]">
+          <div>
+            <h1 className="font-display font-bold text-xl sm:text-2xl text-[#24212b]">
+              Data Peserta Ujian
+            </h1>
+            <p className="text-xs text-[#706a7c] mt-0.5">
+              Kelola data peserta ujian, kredensial akun, dan impor massal CSV.
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => setImportModalOpen(true)}
-            leftIcon={<Upload className="w-4 h-4" />}
-            className="text-xs"
-          >
-            Impor CSV
-          </Button>
-          <Button
-            variant="primary"
-            onClick={handleOpenAddModal}
-            leftIcon={<Plus className="w-4 h-4" />}
-            className="text-xs"
-          >
-            Tambah Peserta
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setImportModalOpen(true)}
+              leftIcon={<Upload className="w-3.5 h-3.5" />}
+              className="text-xs font-bold"
+            >
+              Impor CSV
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleOpenAddModal}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              className="text-xs font-bold"
+            >
+              Tambah Peserta
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {hideHeaderTitle && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
+          <div>
+            <h2 className="font-display font-bold text-lg text-[#24212b]">
+              Direktori Akun Peserta Ujian
+            </h2>
+            <p className="text-xs text-[#706a7c] mt-0.5">
+              Data mahasiswa & peserta umum yang berhak mengikuti sesi ujian.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => setImportModalOpen(true)}
+              leftIcon={<Upload className="w-3.5 h-3.5" />}
+              className="text-xs font-bold"
+            >
+              Impor CSV
+            </Button>
+            <Button
+              variant="primary"
+              onClick={handleOpenAddModal}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              className="text-xs font-bold"
+            >
+              Tambah Peserta
+            </Button>
+          </div>
+        </div>
+      )}
 
       {error && <ErrorAlert message={error} onRetry={fetchStudents} />}
 
@@ -571,9 +628,9 @@ export const AdminParticipantsPage: React.FC = () => {
       <div className="bg-white p-4 rounded-xl border border-[#e6e1eb] shadow-xs space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
           {/* Main search input */}
-          <div className="lg:col-span-5 relative">
+          <div className="lg:col-span-4 relative">
             <Input
-              placeholder="Cari peserta"
+              placeholder="Cari..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               leftIcon={<Search className="w-4 h-4 text-gray-400" />}
@@ -592,7 +649,7 @@ export const AdminParticipantsPage: React.FC = () => {
           </div>
 
           {/* Role Filter */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
             <select
               value={roleFilter}
               onChange={(e) => handleRoleFilterChange(e.target.value as any)}
@@ -601,6 +658,23 @@ export const AdminParticipantsPage: React.FC = () => {
               <option value="all">Semua Kategori</option>
               <option value="mahasiswa">Mahasiswa</option>
               <option value="umum">Umum</option>
+            </select>
+          </div>
+
+          {/* Angkatan Filter (4 Huruf/Digit Pertama NIM) */}
+          <div className="lg:col-span-2">
+            <select
+              value={cohortFilter}
+              onChange={(e) => handleCohortFilterChange(e.target.value)}
+              className="w-full min-h-[46px] px-3.5 bg-white border border-[#e6e1eb] focus:border-[#583682] rounded-[6px] text-xs font-medium text-[#24212b] outline-none transition cursor-pointer"
+              title="Filter Angkatan (4 Digit Depan NIM)"
+            >
+              <option value="all">Semua Angkatan</option>
+              {(cohortsList.length > 0 ? cohortsList : ['2026', '2025', '2024', '2023', '2022', '2021', '2020']).map((yr) => (
+                <option key={yr} value={yr}>
+                  Angkatan {yr}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -949,7 +1023,7 @@ export const AdminParticipantsPage: React.FC = () => {
                 required
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="NIM peserta"
+                placeholder="NIM"
                 className="font-mono"
               />
             </div>
@@ -961,7 +1035,7 @@ export const AdminParticipantsPage: React.FC = () => {
                     label="Nomor Peserta (Opsional)"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="Nomor peserta (opsional)"
+                    placeholder="Nomor"
                     className="font-mono bg-[#faf9fc]"
                   />
                 </div>
@@ -984,7 +1058,7 @@ export const AdminParticipantsPage: React.FC = () => {
             required
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            placeholder="Nama lengkap"
+            placeholder="Nama"
           />
 
           <Input
@@ -1003,7 +1077,7 @@ export const AdminParticipantsPage: React.FC = () => {
                 required
                 value={institution}
                 onChange={(e) => setInstitution(e.target.value)}
-                placeholder="Prodi atau instansi"
+                placeholder="Instansi"
               />
             </div>
             <div>
@@ -1011,7 +1085,7 @@ export const AdminParticipantsPage: React.FC = () => {
                 label="Nomor Telepon (Opsional)"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="Nomor telepon"
+                placeholder="Telepon"
               />
             </div>
           </div>
@@ -1185,7 +1259,7 @@ export const AdminParticipantsPage: React.FC = () => {
               required
               value={editFullName}
               onChange={(e) => setEditFullName(e.target.value)}
-              placeholder="Nama lengkap"
+              placeholder="Nama"
             />
           </div>
 
@@ -1209,7 +1283,7 @@ export const AdminParticipantsPage: React.FC = () => {
               <Input
                 value={editInstitution}
                 onChange={(e) => setEditInstitution(e.target.value)}
-                placeholder="Prodi atau instansi"
+                placeholder="Instansi"
               />
             </div>
 
@@ -1220,7 +1294,7 @@ export const AdminParticipantsPage: React.FC = () => {
               <Input
                 value={editPhone}
                 onChange={(e) => setEditPhone(e.target.value)}
-                placeholder="Nomor telepon"
+                placeholder="Telepon"
               />
             </div>
           </div>

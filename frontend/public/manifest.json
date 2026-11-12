@@ -1,0 +1,31 @@
+{
+  "name": "LOGIC: Leadership, Governance Innovation, & Connectifity - Uji Kompetensi FIA UNIRA",
+  "short_name": "LOGIC",
+  "description": "Sistem LOGIC: Leadership, Governance Innovation, & Connectifity Uji Kompetensi Umum Fakultas Ilmu Administrasi (FIA)",
+  "start_url": "/",
+  "id": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#faf9fc",
+  "theme_color": "#583682",
+  "categories": ["education", "productivity"],
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    }
+  ]
+}

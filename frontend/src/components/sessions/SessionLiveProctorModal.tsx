@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { copyToClipboard } from '../../utils/clipboard';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Modal } from '../ui/Modal';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -16,14 +17,16 @@ import {
   CheckCircle2,
   Users,
   Search,
-  Zap,
   Eye,
   Ban,
   Activity,
   FileText,
   Radio,
   Timer,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
+import { playProctorViolationAlertSound } from '../../utils/audio';
 
 interface SessionLiveProctorModalProps {
   isOpen: boolean;
@@ -74,7 +77,6 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'submitted' | 'violation' | 'void'>('all');
-  const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(5); // seconds, 0 = off
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
   // Token Release State
@@ -103,6 +105,11 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
   const [participantEvents, setParticipantEvents] = useState<any[]>([]);
   const [loadingEvents, setLoadingEvents] = useState(false);
 
+  // Audio Alarm Proctor State & Tracker
+  const [soundAlertEnabled, setSoundAlertEnabled] = useState<boolean>(true);
+  const lastViolationsCountRef = useRef<number | null>(null);
+  const initialDataLoadedRef = useRef<boolean>(false);
+
   const fetchMonitorData = useCallback(async (isSilent = false) => {
     if (!session) return;
     if (!isSilent) setLoading(true);
@@ -110,6 +117,28 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
       const res = await sessionService.getSessionMonitor(session.id);
       setData(res);
       setLastRefreshedAt(new Date());
+
+      // Deteksi penambahan pelanggaran baru secara realtime untuk membunyikan alarm di komputer pengawas
+      const currentViolations = (res.participants || []).reduce(
+        (acc: number, curr: any) => acc + Number(curr.violation_count || 0),
+        0
+      );
+
+      if (initialDataLoadedRef.current && lastViolationsCountRef.current !== null) {
+        if (currentViolations > lastViolationsCountRef.current) {
+          const delta = currentViolations - lastViolationsCountRef.current;
+          if (soundAlertEnabled) {
+            playProctorViolationAlertSound();
+          }
+          showToast(
+            `🚨 Terdeteksi ${delta} aktivitas pelanggaran layar baru di bilik ujian!`,
+            'warning'
+          );
+        }
+      }
+
+      lastViolationsCountRef.current = currentViolations;
+      initialDataLoadedRef.current = true;
     } catch (err: any) {
       if (!isSilent) {
         showToast(err?.response?.data?.message || 'Gagal memuat status pengawas sesi', 'error');
@@ -117,26 +146,30 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [session, showToast]);
+  }, [session, showToast, soundAlertEnabled]);
 
   useEffect(() => {
     if (isOpen && session) {
+      initialDataLoadedRef.current = false;
+      lastViolationsCountRef.current = null;
       fetchMonitorData();
     } else {
       setData(null);
+      initialDataLoadedRef.current = false;
+      lastViolationsCountRef.current = null;
     }
   }, [isOpen, session, fetchMonitorData]);
 
-  // Auto-refresh timer
+  // Auto-refresh timer: Otomatis sinkronisasi realtime setiap 3 detik
   useEffect(() => {
-    if (!isOpen || autoRefreshInterval === 0 || !session) return;
+    if (!isOpen || !session) return;
 
     const timer = setInterval(() => {
       fetchMonitorData(true);
-    }, autoRefreshInterval * 1000);
+    }, 3000);
 
     return () => clearInterval(timer);
-  }, [isOpen, autoRefreshInterval, session, fetchMonitorData]);
+  }, [isOpen, session, fetchMonitorData]);
 
   const handleGenerateRandomToken = async () => {
     if (!session) return;
@@ -286,255 +319,288 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
 
   const totalViolations = participants.reduce((acc, curr) => acc + Number(curr.violation_count || 0), 0);
   const totalVoidCount = participants.filter((p) => p.attempt_status === 'void').length;
+  const criticalCount = participants.filter((p) => Number(p.violation_count || 0) >= 3).length;
+  const warningCount = participants.filter((p) => {
+    const v = Number(p.violation_count || 0);
+    return v >= 1 && v < 3;
+  }).length;
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Ruang Pengawas Lab (Live Monitoring)"
-      description="Pemantauan aktivitas peserta ujian, alokasi komputer, dan intervensi pengawas secara real-time."
+      title="Ruang Pengawas Lab"
+      description="Pemantauan aktivitas peserta ujian real-time."
       maxWidth="4xl"
       footer={
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-gray-500 gap-2 w-full">
-          <div>
-            Terakhir diperbarui: <span className="font-medium text-gray-700">{lastRefreshedAt.toLocaleTimeString('id-ID')} WIB</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-[#706a7c] gap-2 w-full">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Sinkronisasi otomatis aktif · Terakhir dicek: <strong className="text-[#24212b]">{lastRefreshedAt.toLocaleTimeString('id-ID')} WIB</strong></span>
           </div>
-          <Button variant="secondary" className="min-h-[34px] px-4 text-xs" onClick={onClose}>
-            Tutup Ruang Pengawas
+          <Button variant="secondary" className="h-8 px-4 text-xs font-bold" onClick={onClose}>
+            Tutup
           </Button>
         </div>
       }
     >
-      <div className="space-y-5">
-        {/* Header Information & Live Status Banner */}
-        <div className="bg-gradient-to-r from-[#2a1b4e] to-[#43236e] p-4 rounded-xl text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-md">
+      <div className="space-y-4">
+        {/* Header Information & Live Status Bar */}
+        <div className="p-3.5 bg-[#faf9fc] border border-[#e6e1eb] rounded-[10px] flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-amber-400 text-[#2a1b4e] text-xs font-bold tracking-wide">
+              <span className="font-mono text-xs font-bold text-[#583682] bg-[#eae2f5] px-2 py-0.5 rounded">
                 {session.code}
               </span>
-              <h3 className="font-bold text-lg">{session.name}</h3>
+              <h3 className="font-display font-bold text-base text-[#24212b]">{session.name}</h3>
             </div>
-            <p className="text-xs text-purple-200 mt-1">
-              {data?.session?.exam_title || 'Ujian Kompetensi FIA UNIRA'} • Durasi: {data?.session?.duration_minutes || 90} Menit • Passing Grade: {data?.session?.passing_score || 65}
+            <p className="text-xs text-[#706a7c] mt-0.5">
+              {data?.session?.exam_title || 'Ujian Kompetensi FIA UNIRA'} · Durasi: {data?.session?.duration_minutes || 90} Menit
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Auto refresh control */}
-            <div className="flex items-center gap-1.5 bg-black/30 px-3 py-1.5 rounded-lg text-xs">
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Auto-refresh:</span>
-              <select
-                value={autoRefreshInterval}
-                onChange={(e) => setAutoRefreshInterval(Number(e.target.value))}
-                className="bg-purple-900/60 text-white border border-purple-400/30 rounded px-1.5 py-0.5 text-xs outline-none focus:ring-1 focus:ring-purple-300"
-              >
-                <option value={3}>3 Detik</option>
-                <option value={5}>5 Detik</option>
-                <option value={10}>10 Detik</option>
-                <option value={0}>Mati (Manual)</option>
-              </select>
-            </div>
-
-            <Button
-              variant="secondary"
-              onClick={() => fetchMonitorData()}
-              disabled={loading}
-              className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs min-h-[36px] px-3 flex items-center gap-1.5"
+          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+            {/* Toggle Suara Alarm Pengawas Lab (Volume 100%) */}
+            <button
+              type="button"
+              onClick={() => {
+                const nextState = !soundAlertEnabled;
+                setSoundAlertEnabled(nextState);
+                if (nextState) {
+                  playProctorViolationAlertSound();
+                  showToast('Alarm Suara Lab Aktif (Volume 100%)', 'info');
+                } else {
+                  showToast('Alarm Suara Lab Dinonaktifkan', 'info');
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border transition cursor-pointer shadow-xs ${
+                soundAlertEnabled
+                  ? 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+                  : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-gray-200'
+              }`}
+              title={soundAlertEnabled ? 'Alarm Suara Pengawas Aktif (100% Vol). Klik untuk nonaktifkan' : 'Alarm Suara Dinonaktifkan. Klik untuk aktifkan'}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Segarkan
-            </Button>
+              {soundAlertEnabled ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
+                  <span className="text-[11px] font-bold">Alarm Lab: ON (100%)</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-3.5 h-3.5 text-gray-400" />
+                  <span className="text-[11px]">Alarm Lab: OFF</span>
+                </>
+              )}
+            </button>
+
+            {/* Realtime Live Pulse Indicator */}
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium text-[#287a58] bg-[#eaf4ef] border border-[#bce2cf]">
+              <span className="w-2 h-2 rounded-full bg-[#287a58] animate-pulse" />
+              Live Real-Time
+            </span>
 
             <Button
               onClick={() => setExtendAllOpen(true)}
-              className="bg-amber-500 hover:bg-amber-600 text-[#24212b] font-bold text-xs min-h-[36px] px-3 flex items-center gap-1.5 shadow"
+              className="bg-[#583682] hover:bg-[#43236e] text-white text-xs font-bold h-8 px-3 flex items-center gap-1.5"
             >
-              <Zap className="w-3.5 h-3.5" />
-              + Waktu Massal Lab
+              + Waktu Massal
             </Button>
           </div>
         </div>
 
         {/* Token Access Code Banner & Release Section */}
-        <div className="bg-[#fcfaff] border border-[#e5dcf2] rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-3 bg-white border border-[#e6e1eb] rounded-[10px] flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-[#eae2f5] text-[#583682] rounded-lg">
-              <KeyRound className="w-6 h-6" />
+            <div className="w-8 h-8 rounded-lg bg-[#eae2f5] text-[#583682] flex items-center justify-center shrink-0">
+              <KeyRound className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-bold text-[#595562] uppercase tracking-wider">
-                Token Rilis Masuk Sesi Ujian (Lab Access Code)
+              <div className="text-[11px] font-bold text-[#706a7c] uppercase tracking-wider">
+                Token Akses Ujian (PIN Masuk Lab)
               </div>
               <div className="flex items-center gap-2 mt-0.5">
-                <span className="text-2xl font-black tracking-widest text-[#583682] font-mono">
-                  {customToken || (data?.session?.has_access_code ? 'AKTIF (Telah Diatur)' : 'BELUM DIRILIS')}
+                <span className={`text-base font-mono font-bold tracking-widest ${
+                  customToken || data?.session?.has_access_code ? 'text-[#287a58]' : 'text-[#706a7c]'
+                }`}>
+                  {customToken || (data?.session?.has_access_code ? 'AKTIF (Telah Diatur)' : 'Belum Dirilis')}
                 </span>
                 {customToken && (
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(customToken);
+                      copyToClipboard(customToken);
                       showToast('Token disalin ke clipboard!', 'info');
                     }}
-                    className="p-1 text-gray-500 hover:text-[#583682] transition"
+                    className="p-1 text-gray-400 hover:text-[#583682] rounded transition cursor-pointer"
                     title="Salin Token"
                   >
-                    <Copy className="w-4 h-4" />
+                    <Copy className="w-3.5 h-3.5" />
                   </button>
                 )}
-              </div>
-              <div className="text-[11px] text-[#716c7a]">
-                Tulis kode ini di papan tulis lab setelah seluruh peserta siap di depan komputer.
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Input
+            <input
+              type="text"
               value={customToken}
               onChange={(e) => setCustomToken(e.target.value.toUpperCase())}
-              placeholder="Kode akses"
-              className="w-36 text-center font-mono font-bold tracking-widest uppercase text-sm"
+              placeholder="KODE"
+              className="w-28 h-8 px-2.5 text-center font-mono font-bold tracking-widest uppercase text-xs border border-[#e6e1eb] rounded bg-white outline-none focus:border-[#583682]"
               maxLength={12}
             />
             <Button
               variant="secondary"
               onClick={handleSetCustomToken}
               disabled={generatingToken || !customToken.trim()}
-              className="text-xs min-h-[38px] px-3"
+              className="text-xs h-8 px-3 font-bold"
             >
               Simpan
             </Button>
             <Button
               onClick={handleGenerateRandomToken}
               disabled={generatingToken}
-              className="bg-[#583682] hover:bg-[#43236e] text-white text-xs font-semibold whitespace-nowrap min-h-[38px] px-3"
+              className="bg-[#583682] hover:bg-[#43236e] text-white text-xs font-bold h-8 px-3 whitespace-nowrap flex items-center gap-1.5"
             >
-              <Zap className="w-3.5 h-3.5 mr-1" />
-              Acak Token Baru
+              Acak Token
             </Button>
           </div>
         </div>
 
         {/* Realtime KPI Stats */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <div className="bg-white border border-[#eae2f5] p-3 rounded-xl shadow-xs">
-            <div className="text-xs text-[#595562] font-medium flex items-center justify-between">
+          <div className="bg-white border border-[#e6e1eb] p-3 rounded-[10px]">
+            <div className="text-[11px] text-[#706a7c] font-medium flex items-center justify-between">
               <span>Total Peserta</span>
-              <Users className="w-4 h-4 text-gray-400" />
+              <Users className="w-3.5 h-3.5 text-gray-400" />
             </div>
-            <div className="text-xl font-bold text-[#24212b] mt-1">
+            <div className="text-xl font-bold text-[#24212b] mt-1 font-mono">
               {data?.summary.total_enrolled || 0}
             </div>
-            <div className="text-[10px] text-gray-400 mt-0.5">Kapasitas: {session.capacity || 27}</div>
+            <div className="text-[10px] text-[#8a7f96] mt-0.5">Kapasitas: {session.capacity || 27}</div>
           </div>
 
-          <div className="bg-blue-50/60 border border-blue-200 p-3 rounded-xl shadow-xs">
-            <div className="text-xs text-blue-700 font-medium flex items-center justify-between">
+          <div className="bg-white border border-[#e6e1eb] p-3 rounded-[10px]">
+            <div className="text-[11px] text-[#706a7c] font-medium flex items-center justify-between">
               <span>Mengerjakan</span>
-              <Activity className="w-4 h-4 text-blue-500 animate-pulse" />
+              <Activity className="w-3.5 h-3.5 text-blue-500 animate-pulse" />
             </div>
-            <div className="text-xl font-bold text-blue-900 mt-1">
+            <div className="text-xl font-bold text-blue-700 mt-1 font-mono">
               {data?.summary.in_progress || 0}
             </div>
-            <div className="text-[10px] text-blue-600 mt-0.5">Sedang aktif di lab</div>
+            <div className="text-[10px] text-[#8a7f96] mt-0.5">Sedang aktif</div>
           </div>
 
-          <div className="bg-emerald-50/60 border border-emerald-200 p-3 rounded-xl shadow-xs">
-            <div className="text-xs text-emerald-700 font-medium flex items-center justify-between">
-              <span>Selesai / Submit</span>
-              <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+          <div className="bg-white border border-[#e6e1eb] p-3 rounded-[10px]">
+            <div className="text-[11px] text-[#706a7c] font-medium flex items-center justify-between">
+              <span>Selesai</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
             </div>
-            <div className="text-xl font-bold text-emerald-900 mt-1">
+            <div className="text-xl font-bold text-[#287a58] mt-1 font-mono">
               {data?.summary.submitted || 0}
             </div>
-            <div className="text-[10px] text-emerald-600 mt-0.5">Terkumpul ke server</div>
+            <div className="text-[10px] text-[#8a7f96] mt-0.5">Terkumpul</div>
           </div>
 
-          <div className="bg-red-50/60 border border-red-200 p-3 rounded-xl shadow-xs">
-            <div className="text-xs text-red-700 font-medium flex items-center justify-between">
-              <span>Aktivitas Layar</span>
-              <AlertTriangle className="w-4 h-4 text-red-500" />
+          <div className={`border p-3 rounded-[10px] transition ${
+            criticalCount > 0 ? 'bg-red-50/70 border-red-200' : 'bg-white border-[#e6e1eb]'
+          }`}>
+            <div className="text-[11px] text-[#706a7c] font-medium flex items-center justify-between">
+              <span>Catatan Layar</span>
+              <AlertTriangle className={`w-3.5 h-3.5 ${criticalCount > 0 ? 'text-red-600 animate-bounce' : 'text-amber-500'}`} />
             </div>
-            <div className="text-xl font-bold text-red-700 mt-1">
-              {totalViolations}
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-xl font-bold text-[#b63b48] font-mono">{totalViolations}</span>
+              {criticalCount > 0 && (
+                <span className="text-[10px] font-bold bg-red-600 text-white px-1.5 py-0.5 rounded-full animate-pulse">
+                  {criticalCount} Kritis!
+                </span>
+              )}
             </div>
-            <div className="text-[10px] text-red-600 mt-0.5">Peralihan jendela</div>
+            <div className="text-[10px] text-[#8a7f96] mt-0.5">
+              {criticalCount > 0 ? `${criticalCount} peserta ≥ 3x keluar layar` : 'Peralihan tab / layar'}
+            </div>
           </div>
 
-          <div className="bg-gray-50 border border-gray-200 p-3 rounded-xl shadow-xs">
-            <div className="text-xs text-gray-700 font-medium flex items-center justify-between">
-              <span>Dibatalkan / Void</span>
-              <Ban className="w-4 h-4 text-gray-500" />
+          <div className="bg-white border border-[#e6e1eb] p-3 rounded-[10px]">
+            <div className="text-[11px] text-[#706a7c] font-medium flex items-center justify-between">
+              <span>Dibatalkan</span>
+              <Ban className="w-3.5 h-3.5 text-gray-400" />
             </div>
-            <div className="text-xl font-bold text-gray-900 mt-1">
-              {totalVoidCount} <span className="text-xs font-normal text-gray-500">/ {data?.summary.absent || 0} abs</span>
+            <div className="text-xl font-bold text-[#706a7c] mt-1 font-mono">
+              {totalVoidCount} <span className="text-[11px] font-normal text-gray-400">/ {data?.summary.absent || 0} abs</span>
             </div>
-            <div className="text-[10px] text-gray-500 mt-0.5">Sesi dibatalkan</div>
+            <div className="text-[10px] text-[#8a7f96] mt-0.5">Status void</div>
           </div>
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari peserta..."
-              className="w-full !pl-10 pr-3 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#583682]"
+              placeholder="Cari nama atau NIM..."
+              className="w-full pl-9 pr-3 h-8 text-xs border border-[#e6e1eb] rounded-[6px] bg-white focus:outline-none focus:border-[#583682] transition"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 p-1 bg-[#f4effa] rounded-lg border border-[#e6e1eb] flex-wrap text-xs">
             <button
               onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                 statusFilter === 'all'
-                  ? 'bg-[#583682] text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  ? 'bg-white text-[#583682] shadow-xs'
+                  : 'text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               Semua ({participants.length})
             </button>
             <button
               onClick={() => setStatusFilter('in_progress')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                 statusFilter === 'in_progress'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
+                  ? 'bg-white text-[#583682] shadow-xs'
+                  : 'text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               Mengerjakan ({data?.summary.in_progress || 0})
             </button>
             <button
               onClick={() => setStatusFilter('submitted')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                 statusFilter === 'submitted'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  ? 'bg-white text-[#583682] shadow-xs'
+                  : 'text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               Selesai ({data?.summary.submitted || 0})
             </button>
             <button
               onClick={() => setStatusFilter('violation')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                 statusFilter === 'violation'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'bg-red-50 text-red-700 hover:bg-red-100'
+                  ? 'bg-white text-[#583682] shadow-xs'
+                  : 'text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
-              Ada Catatan Layar
+              <span>Catatan Layar</span>
+              {(criticalCount > 0 || warningCount > 0) && (
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  criticalCount > 0 ? 'bg-red-600 text-white animate-pulse' : 'bg-amber-100 text-amber-800'
+                }`}>
+                  {criticalCount + warningCount}
+                </span>
+              )}
             </button>
             <button
               onClick={() => setStatusFilter('void')}
-              className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                 statusFilter === 'void'
-                  ? 'bg-gray-800 text-white shadow-xs'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  ? 'bg-white text-[#583682] shadow-xs'
+                  : 'text-[#706a7c] hover:text-[#24212b]'
               }`}
             >
               Void ({totalVoidCount})
@@ -543,10 +609,10 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
         </div>
 
         {/* Live Participants Table */}
-        <div className="border border-gray-200 rounded-xl overflow-hidden shadow-xs bg-white">
-          <div className="max-h-[420px] overflow-y-auto">
+        <div className="border border-[#e6e1eb] rounded-[10px] overflow-hidden shadow-xs bg-white">
+          <div className="max-h-[380px] overflow-y-auto">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-[#f8fafc] text-gray-600 border-b border-gray-200 sticky top-0 z-10 font-bold">
+              <thead className="bg-[#faf9fc] text-[#706a7c] border-b border-[#e6e1eb] sticky top-0 z-10 font-bold uppercase text-[11px]">
                 <tr>
                   <th className="py-2.5 px-4 w-12 text-center">No</th>
                   <th className="py-2.5 px-4">Peserta & NIM</th>
@@ -557,10 +623,10 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                   <th className="py-2.5 px-4 text-right">Aksi Pengawas</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100">
+              <tbody className="divide-y divide-[#e6e1eb]">
                 {filteredParticipants.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-8 text-center text-gray-400">
+                    <td colSpan={7} className="py-8 text-center text-[#706a7c]">
                       Tidak ada peserta yang cocok dengan filter atau kata kunci.
                     </td>
                   </tr>
@@ -574,20 +640,28 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                     return (
                       <tr
                         key={p.enrollment_id}
-                        className={`hover:bg-[#faf9fc] transition ${
-                          isVoid ? 'bg-red-50/40 opacity-70' : violationNum > 0 ? 'bg-amber-50/20' : ''
+                        className={`hover:bg-[#faf9fc]/80 transition ${
+                          isVoid
+                            ? 'bg-red-50/30 opacity-70'
+                            : violationNum >= 3
+                            ? 'bg-red-50/70 border-l-4 border-l-red-600'
+                            : violationNum > 0
+                            ? 'bg-amber-50/40 border-l-2 border-l-amber-400'
+                            : ''
                         }`}
                       >
-                        <td className="py-3 px-4 text-center font-medium text-gray-400">{idx + 1}</td>
+                        <td className="py-3 px-4 text-center font-medium text-[#706a7c]">{idx + 1}</td>
                         <td className="py-3 px-4">
                           <div className="font-bold text-[#24212b]">{p.full_name}</div>
-                          <div className="text-[11px] text-[#595562] font-mono mt-0.5">{p.identifier}</div>
-                          <div className="text-[10px] text-gray-400">{p.institution || 'FIA UNIRA'}</div>
+                          <div className="text-[11px] text-[#583682] font-mono mt-0.5">{p.identifier}</div>
+                          <div className="text-[10px] text-[#706a7c]">{p.institution || 'FIA UNIRA'}</div>
                         </td>
                         <td className="py-3 px-4">
                           {isVoid ? (
                             <div>
-                              <Badge variant="danger">Dibatalkan (Void)</Badge>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-700">
+                                Batal (Void)
+                              </span>
                               {p.void_reason && (
                                 <div className="text-[10px] text-red-600 mt-0.5 max-w-[150px] truncate" title={p.void_reason}>
                                   {p.void_reason}
@@ -595,45 +669,58 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                               )}
                             </div>
                           ) : isInProgress ? (
-                            <Badge variant="purple" className="flex items-center gap-1 w-fit">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                              Sedang Mengerjakan
-                            </Badge>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#eae2f5] text-[#583682]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Mengerjakan
+                            </span>
                           ) : isDone ? (
-                            <Badge variant="success">Selesai</Badge>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-[#eaf4ef] text-[#287a58]">
+                              Selesai
+                            </span>
                           ) : (
-                            <Badge variant="neutral">Belum Masuk</Badge>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-gray-100 text-gray-500">
+                              Belum Masuk
+                            </span>
                           )}
                         </td>
                         <td className="py-3 px-4">
                           {p.attempt_id ? (
                             <div>
-                              <div className="font-semibold text-gray-800">
-                                {p.answered_count} <span className="text-gray-400 font-normal">/ {session.capacity ? 'Soal' : 'Soal'}</span>
+                              <div className="font-semibold text-[#24212b]">
+                                {p.answered_count} <span className="text-[#706a7c] font-normal">/ Soal</span>
                               </div>
                               {Number(p.flagged_count) > 0 && (
                                 <div className="text-[10px] text-amber-600 font-medium">
-                                  🚩 {p.flagged_count} ragu-ragu
+                                  {p.flagged_count} ragu-ragu
                                 </div>
                               )}
                             </div>
                           ) : (
-                            <span className="text-gray-400">-</span>
+                            <span className="text-[#706a7c]">-</span>
                           )}
                         </td>
                         <td className="py-3 px-4">
-                          {violationNum > 0 ? (
+                          {violationNum >= 3 ? (
                             <button
                               onClick={() => handleViewEvents(p)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold text-[11px] hover:bg-red-200 transition"
-                              title="Klik untuk melihat catatan aktivitas layar"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-red-600 text-white hover:bg-red-700 animate-pulse transition cursor-pointer shadow-xs"
+                              title="Pelanggaran kritis (≥3x). Klik untuk rincian waktu & jenis pelanggaran"
                             >
-                              <AlertTriangle className="w-3 h-3 text-red-600" />
-                              <span>{violationNum}x Peralihan</span>
+                              <AlertTriangle className="w-3 h-3 text-white" />
+                              <span>{violationNum}x Kritis!</span>
+                            </button>
+                          ) : violationNum > 0 ? (
+                            <button
+                              onClick={() => handleViewEvents(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-300 hover:bg-amber-100 transition cursor-pointer shadow-xs"
+                              title="Peringatan layar. Klik untuk rincian"
+                            >
+                              <AlertTriangle className="w-3 h-3 text-amber-600" />
+                              <span>{violationNum}x Peringatan</span>
                             </button>
                           ) : (
-                            <span className="text-emerald-600 text-[11px] font-medium flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" /> Tertib
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Tertib (0)
                             </span>
                           )}
                         </td>
@@ -641,17 +728,17 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                           {p.score !== undefined && p.score !== null ? (
                             <div>
                               <span className="font-bold text-sm text-[#24212b]">{p.score}</span>
-                              <span className="text-gray-400 text-[10px]"> / 100</span>
+                              <span className="text-[#706a7c] text-[10px]"> / 100</span>
                               <div>
                                 {p.passed ? (
-                                  <span className="text-[10px] font-bold text-emerald-600">LULUS</span>
+                                  <span className="text-[10px] font-bold text-[#287a58]">LULUS</span>
                                 ) : (
                                   <span className="text-[10px] font-bold text-red-600">TIDAK LULUS</span>
                                 )}
                               </div>
                             </div>
                           ) : (
-                            <span className="text-gray-400 text-xs">-</span>
+                            <span className="text-[#706a7c] text-xs">-</span>
                           )}
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -660,7 +747,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                             {p.attempt_id && (
                               <button
                                 onClick={() => handleViewEvents(p)}
-                                className="p-1.5 text-gray-500 hover:text-[#583682] hover:bg-[#eae2f5] rounded transition"
+                                className="p-1.5 text-[#706a7c] hover:text-[#583682] hover:bg-[#eae2f5] rounded transition cursor-pointer"
                                 title="Lihat riwayat aktivitas layar peserta"
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -671,7 +758,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                             {isInProgress && (
                               <button
                                 onClick={() => handleOpenExtendIndiv(p)}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 rounded text-[11px] font-medium transition flex items-center gap-1"
+                                className="px-2 py-1 bg-white hover:bg-[#faf9fc] text-[#583682] border border-[#e6e1eb] rounded text-[11px] font-bold transition flex items-center gap-1 cursor-pointer"
                                 title="Tambah Waktu Khusus untuk Peserta Ini"
                               >
                                 <Clock className="w-3 h-3" />
@@ -683,7 +770,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
                             {p.attempt_id && !isVoid && (
                               <button
                                 onClick={() => handleOpenVoidModal(p)}
-                                className="p-1.5 text-red-500 hover:bg-red-50 rounded transition"
+                                className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition cursor-pointer"
                                 title="Batalkan percobaan ujian peserta (void)"
                               >
                                 <Ban className="w-3.5 h-3.5" />
@@ -705,7 +792,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
       <Modal
         isOpen={extendAllOpen}
         onClose={() => setExtendAllOpen(false)}
-        title="⚡ Tambah Waktu Darurat Sesi (Massal Satu Lab)"
+        title="Tambah Waktu Darurat Sesi (Massal Satu Lab)"
         description="Aksi ini akan menambahkan durasi waktu pengerjaan untuk seluruh peserta yang saat ini sedang aktif (in_progress)."
         maxWidth="md"
         footer={
@@ -809,7 +896,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
               value={extendIndivReason}
               onChange={(e) => setExtendIndivReason(e.target.value)}
               rows={3}
-              placeholder="Alasan penambahan waktu..."
+              placeholder="Alasan"
               className="w-full text-xs p-2 border border-gray-200 rounded-lg focus:outline-none focus:border-[#583682]"
             />
           </div>
@@ -855,7 +942,7 @@ export const SessionLiveProctorModal: React.FC<SessionLiveProctorModalProps> = (
               value={voidReason}
               onChange={(e) => setVoidReason(e.target.value)}
               rows={3}
-              placeholder="Alasan pembatalan..."
+              placeholder="Alasan"
               className="w-full text-xs p-2 border border-gray-200 rounded-lg focus:outline-none focus:border-[#583682]"
             />
           </div>

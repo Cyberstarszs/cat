@@ -63,12 +63,23 @@ const createQuestionSchema = z.object({
   explanation: z.string().optional().nullable(),
   options: z.array(questionOptionSchema).min(2),
   status: z.enum(['draft', 'active']).optional(),
-  year: z.coerce.number().int().min(1900).max(2100).optional(),
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional(),
+});
+
+const createNewVersionSchema = z.object({
+  code: z.string().optional(),
+  stem: z.string().min(3),
+  difficulty: z.coerce.number().int().min(1).max(3).optional().default(1),
+  weight: z.coerce.number().positive().optional().default(1.0),
+  explanation: z.string().optional().nullable(),
+  options: z.array(questionOptionSchema).min(2),
+  status: z.enum(['draft', 'active']).optional(),
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional(),
 });
 
 const updateQuestionSchema = z.object({
   status: z.enum(['draft', 'active', 'archived']).optional(),
-  year: z.coerce.number().int().min(1900).max(2100).optional(),
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional(),
 });
 
 const correctionSchema = z.object({
@@ -85,15 +96,15 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
   // --- KATEGORI / SUBTES SOAL (Support both /categories and /question-categories) ---
   const getCategoriesHandler = async (request: any, reply: any) => {
     const rawYear = request.query?.year;
-    const yearParam = rawYear !== undefined && rawYear !== '' && !isNaN(Number(rawYear))
-      ? parseInt(String(rawYear), 10)
+    const yearParam = rawYear !== undefined && rawYear !== '' && String(rawYear).trim() !== ''
+      ? String(rawYear).trim()
       : null;
 
     const { rows } = await pool.query(
       `SELECT c.id, c.name, c.description, c.created_at,
-              COUNT(q.id) FILTER (WHERE q.status = 'active' AND q.deleted_at IS NULL AND ($1::int IS NULL OR q.year = $1::int)) AS question_count,
-              COUNT(q.id) FILTER (WHERE q.status = 'active' AND q.deleted_at IS NULL AND ($1::int IS NULL OR q.year = $1::int)) AS active_question_count,
-              COUNT(q.id) FILTER (WHERE q.deleted_at IS NULL AND ($1::int IS NULL OR q.year = $1::int)) AS total_question_count,
+              COUNT(q.id) FILTER (WHERE q.status = 'active' AND q.deleted_at IS NULL AND ($1::text IS NULL OR q.year = $1::text)) AS question_count,
+              COUNT(q.id) FILTER (WHERE q.status = 'active' AND q.deleted_at IS NULL AND ($1::text IS NULL OR q.year = $1::text)) AS active_question_count,
+              COUNT(q.id) FILTER (WHERE q.deleted_at IS NULL AND ($1::text IS NULL OR q.year = $1::text)) AS total_question_count,
               COUNT(q.id) FILTER (WHERE q.status = 'active' AND q.deleted_at IS NULL) AS all_years_active_count
        FROM question_categories c
        LEFT JOIN questions q ON q.category_id = c.id AND q.deleted_at IS NULL
@@ -210,13 +221,13 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
          COUNT(DISTINCT id) AS total_count,
          COUNT(DISTINCT id) FILTER (WHERE status = 'active') AS active_count
        FROM questions 
-       WHERE deleted_at IS NULL AND year IS NOT NULL
+       WHERE deleted_at IS NULL AND year IS NOT NULL AND TRIM(year) <> ''
        GROUP BY year 
        ORDER BY year DESC;`
     );
-    const years = rows.map((r: any) => parseInt(r.year, 10));
+    const years = rows.map((r: any) => String(r.year));
     const details = rows.map((r: any) => ({
-      year: parseInt(r.year, 10),
+      year: String(r.year),
       total_count: parseInt(r.total_count, 10),
       active_count: parseInt(r.active_count, 10),
     }));
@@ -255,7 +266,7 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
     }
     if (query.year) {
       conditions.push(`q.year = $${idx++}`);
-      params.push(parseInt(query.year, 10));
+      params.push(String(query.year).trim());
     }
     if (query.search) {
       conditions.push(`qv.stem ILIKE $${idx++}`);
@@ -409,8 +420,8 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
 
   // DELETE /questions/year/:year (Hapus Seluruh Soal pada Tahun Tertentu)
   fastify.delete('/questions/year/:year', async (request, reply) => {
-    const year = parseInt((request.params as any).year, 10);
-    if (isNaN(year)) {
+    const rawYear = decodeURIComponent(String((request.params as any).year)).trim();
+    if (!rawYear) {
       throw new AppError('VALIDATION_FAILED', 'Tahun tidak valid.');
     }
 
@@ -419,7 +430,7 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
        SET deleted_at = now() 
        WHERE year = $1 AND deleted_at IS NULL 
        RETURNING id, category_id, year;`,
-      [year]
+      [rawYear]
     );
 
     if (rows.length > 0) {
@@ -428,13 +439,13 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
         actorRole: 'admin',
         action: 'questions.year_delete',
         entityType: 'questions',
-        entityId: `year_${year}`,
-        beforeData: { year, count: rows.length },
+        entityId: `year_${rawYear}`,
+        beforeData: { year: rawYear, count: rows.length },
         ipAddress: request.ip,
       });
     }
 
-    return reply.send({ success: true, count: rows.length, message: `Seluruh butir soal tahun ${year} (${rows.length} butir) berhasil dihapus.` });
+    return reply.send({ success: true, count: rows.length, message: `Seluruh butir soal tahun ${rawYear} (${rows.length} butir) berhasil dihapus.` });
   });
 
   fastify.delete('/questions/:id', async (request, reply) => {
@@ -477,7 +488,7 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
 
   fastify.post('/questions/:id/versions', async (request, reply) => {
     const { id } = request.params as { id: string };
-    const parse = createQuestionSchema.omit({ category_id: true }).safeParse(request.body);
+    const parse = createNewVersionSchema.safeParse(request.body);
     if (!parse.success) throw new AppError('VALIDATION_FAILED', 'Format versi baru salah', parse.error.format());
 
     const result = await createNewVersion(id, parse.data, request.user!.id, request.ip);
@@ -573,7 +584,7 @@ export const questionRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
       throw new AppError('VALIDATION_FAILED', 'Daftar butir soal untuk diimpor tidak boleh kosong.');
     }
 
-    const importYear = body.year ? parseInt(String(body.year), 10) : undefined;
+    const importYear = body.year ? String(body.year).trim() : undefined;
     const result = await commitQuestionsImport(payload, request.user!.id, request.ip, importYear);
     return reply.send({
       success: true,

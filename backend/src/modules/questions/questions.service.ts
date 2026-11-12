@@ -20,7 +20,7 @@ export interface CreateQuestionInput {
   explanation?: string | null;
   options: QuestionOptionInput[];
   status?: 'draft' | 'active';
-  year?: number;
+  year?: string | number;
 }
 
 export async function createCategory(name: string, description?: string | null, actorId?: string, ipAddress?: string) {
@@ -86,7 +86,7 @@ export async function createQuestion(data: CreateQuestionInput, actorId: string,
   try {
     await client.query('BEGIN;');
 
-    const questionYear = data.year || new Date().getFullYear();
+    const questionYear = data.year ? String(data.year).trim() : String(new Date().getFullYear());
 
     const { rows: qRows } = await client.query(
       `INSERT INTO questions (category_id, status, created_by, year)
@@ -163,12 +163,19 @@ export async function createNewVersion(
     await client.query('BEGIN;');
 
     const { rows: qRows } = await client.query(
-      `SELECT id, current_version_id FROM questions WHERE id = $1 AND deleted_at IS NULL FOR UPDATE;`,
+      `SELECT q.id, q.current_version_id, qv.difficulty, qv.weight, qv.explanation
+       FROM questions q
+       LEFT JOIN question_versions qv ON qv.id = q.current_version_id
+       WHERE q.id = $1 AND q.deleted_at IS NULL FOR UPDATE OF q;`,
       [questionId]
     );
     if (qRows.length === 0) {
       throw new AppError('NOT_FOUND');
     }
+    const prevVersion = qRows[0];
+    const targetDifficulty = data.difficulty !== undefined && data.difficulty !== null ? data.difficulty : (prevVersion.difficulty || 1);
+    const targetWeight = data.weight !== undefined && data.weight !== null ? data.weight : (parseFloat(prevVersion.weight) || 1.0);
+    const targetExplanation = data.explanation !== undefined ? data.explanation?.trim() || null : prevVersion.explanation;
 
     const { rows: maxV } = await client.query(
       `SELECT COALESCE(MAX(version_no), 0) AS max_v FROM question_versions WHERE question_id = $1;`,
@@ -180,7 +187,7 @@ export async function createNewVersion(
       `INSERT INTO question_versions (question_id, version_no, stem, difficulty, weight, explanation, created_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING id;`,
-      [questionId, nextVersionNo, data.stem.trim(), data.difficulty, data.weight || 1.0, data.explanation?.trim() || null, actorId]
+      [questionId, nextVersionNo, data.stem.trim(), targetDifficulty, targetWeight, targetExplanation, actorId]
     );
     const newVersionId = vRows[0].id;
 
@@ -498,7 +505,7 @@ export async function commitQuestionsImport(
   parsedQuestions: any[],
   actorId: string,
   ipAddress?: string,
-  importYear?: number
+  importYear?: string | number
 ): Promise<{ totalImported: number }> {
   if (!parsedQuestions || parsedQuestions.length === 0) {
     throw new AppError('VALIDATION_FAILED', 'Tidak ada data soal yang dapat diimpor.');
@@ -535,7 +542,7 @@ export async function commitQuestionsImport(
         catCache.set(cleanCatName.toLowerCase(), catId!);
       }
 
-      const qYear = q.year || importYear || new Date().getFullYear();
+      const qYear = q.year ? String(q.year).trim() : (importYear ? String(importYear).trim() : String(new Date().getFullYear()));
 
       const { rows: qRows } = await client.query(
         `INSERT INTO questions (category_id, status, created_by, year)

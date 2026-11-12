@@ -23,6 +23,13 @@ import {
   SmtpSettings,
   EmailOutboxItem,
   EmailOutboxStats,
+  PolicyBrief,
+  NvivoResource,
+  SpssPractice,
+  NvivoPractice,
+  ServiceAccessUser,
+  Thesis,
+  ThesisStats,
 } from '../types';
 
 // ==================== AUTH SERVICE ====================
@@ -80,8 +87,10 @@ export const authService = {
 
 // ==================== EXAMS & CATEGORIES SERVICE ====================
 export const examService = {
-  async getCategories(params?: { year?: number }): Promise<ExamCategory[]> {
-    const query = params?.year ? `?year=${params.year}` : '';
+  async getCategories(params?: { year?: number | string }): Promise<ExamCategory[]> {
+    const query = params?.year !== undefined && params.year !== null && String(params.year).trim() !== ''
+      ? `?year=${encodeURIComponent(String(params.year).trim())}`
+      : '';
     try {
       const res = await apiClient.get<{ data: ExamCategory[] }>(`/categories${query}`);
       return res.data.data;
@@ -146,7 +155,7 @@ export const examService = {
     title: string;
     code: string;
     description?: string;
-    year?: number;
+    year?: number | string;
     passing_score: number;
     duration_minutes?: number;
     rules?: { category_id: string; question_count: number }[];
@@ -169,17 +178,22 @@ export const examService = {
     return res.data.exam;
   },
 
-  async addRule(examId: string, categoryId: string, count: number): Promise<void> {
+  async addRule(examId: string, categoryId: string, count: number, selectedQuestionIds?: string[] | null): Promise<void> {
     await apiClient.post(`/exams/${examId}/rules`, {
       category_id: categoryId,
       question_count: count,
+      selected_question_ids: selectedQuestionIds && selectedQuestionIds.length > 0 ? selectedQuestionIds : null,
     });
   },
 
-  async updateRule(examId: string, ruleId: string, count: number): Promise<void> {
-    await apiClient.patch(`/exams/${examId}/rules/${ruleId}`, {
+  async updateRule(examId: string, ruleId: string, count: number, selectedQuestionIds?: string[] | null): Promise<void> {
+    const payload: { question_count: number; selected_question_ids?: string[] | null } = {
       question_count: count,
-    });
+    };
+    if (selectedQuestionIds !== undefined) {
+      payload.selected_question_ids = selectedQuestionIds && selectedQuestionIds.length > 0 ? selectedQuestionIds : null;
+    }
+    await apiClient.patch(`/exams/${examId}/rules/${ruleId}`, payload);
   },
 
   async deleteRule(examId: string, ruleId: string): Promise<void> {
@@ -189,22 +203,26 @@ export const examService = {
 
 // ==================== QUESTIONS SERVICE ====================
 export const questionService = {
-  async getQuestions(params?: { category_id?: string; search?: string; year?: number | string }): Promise<Question[]> {
+  async getQuestions(params?: { category_id?: string; search?: string; year?: number | string; status?: string; difficulty?: string | number }): Promise<Question[]> {
     const res = await apiClient.get<{ data: Question[] }>('/questions', { params });
     return res.data.data;
   },
 
-  async getQuestionYears(): Promise<number[]> {
-    const res = await apiClient.get<{ data: number[] }>('/questions/years');
-    return res.data.data;
+  async getQuestionYears(): Promise<string[]> {
+    const res = await apiClient.get<{ data: Array<number | string> }>('/questions/years');
+    return (res.data.data || []).map((y) => String(y));
   },
 
-  async getQuestionYearsDetailed(): Promise<Array<{ year: number; total_count: number; active_count: number }>> {
-    const res = await apiClient.get<{ data: number[]; details?: Array<{ year: number; total_count: number; active_count: number }> }>('/questions/years');
+  async getQuestionYearsDetailed(): Promise<Array<{ year: string; total_count: number; active_count: number }>> {
+    const res = await apiClient.get<{ data: Array<number | string>; details?: Array<{ year: number | string; total_count: number; active_count: number }> }>('/questions/years');
     if (res.data.details && res.data.details.length > 0) {
-      return res.data.details;
+      return res.data.details.map((d) => ({
+        year: String(d.year),
+        total_count: Number(d.total_count),
+        active_count: Number(d.active_count),
+      }));
     }
-    return (res.data.data || []).map((y) => ({ year: y, total_count: 0, active_count: 0 }));
+    return (res.data.data || []).map((y) => ({ year: String(y), total_count: 0, active_count: 0 }));
   },
 
   async getQuestionById(id: string): Promise<Question> {
@@ -217,8 +235,9 @@ export const questionService = {
     category_id: string;
     stem: string;
     weight: number;
-    difficulty?: string;
-    year?: number;
+    difficulty?: string | number;
+    explanation?: string | null;
+    year?: number | string;
     options: { label: string; text: string; is_correct: boolean }[];
   }): Promise<Question> {
     const res = await apiClient.post<{ question: Question }>('/questions', data);
@@ -230,13 +249,15 @@ export const questionService = {
     data: {
       stem: string;
       weight: number;
+      difficulty?: string | number;
+      explanation?: string | null;
       options: { label: string; text: string; is_correct: boolean }[];
     }
   ): Promise<void> {
     await apiClient.post(`/questions/${questionId}/versions`, data);
   },
 
-  async updateQuestion(id: string, data: { status?: string; year?: number }): Promise<Question> {
+  async updateQuestion(id: string, data: { status?: string; year?: number | string }): Promise<Question> {
     const res = await apiClient.patch<{ question: Question }>(`/questions/${id}`, data);
     return res.data.question;
   },
@@ -252,8 +273,8 @@ export const questionService = {
     return res.data;
   },
 
-  async deleteQuestionsByYear(year: number): Promise<{ count: number; message: string }> {
-    const res = await apiClient.delete<{ count: number; message: string }>(`/questions/year/${year}`);
+  async deleteQuestionsByYear(year: number | string): Promise<{ count: number; message: string }> {
+    const res = await apiClient.delete<{ count: number; message: string }>(`/questions/year/${encodeURIComponent(String(year).trim())}`);
     return res.data;
   },
 
@@ -280,7 +301,7 @@ export const questionService = {
     return res.data;
   },
 
-  async commitImportQuestions(questions: any[], year?: number): Promise<{
+  async commitImportQuestions(questions: any[], year?: number | string): Promise<{
     success: boolean;
     total_imported: number;
     imported_count: number;
@@ -352,7 +373,7 @@ export const sessionService = {
     starts_at: string;
     ends_at: string;
     capacity?: number | null;
-    question_year?: number | null;
+    question_year?: number | string | null;
   }): Promise<ExamSession> {
     const res = await apiClient.post<{ session: ExamSession }>('/sessions', data);
     return res.data.session;
@@ -365,6 +386,11 @@ export const sessionService = {
 
   async deleteSession(id: string): Promise<void> {
     await apiClient.delete(`/sessions/${id}`);
+  },
+
+  async publishSession(id: string): Promise<any> {
+    const res = await apiClient.post(`/sessions/${id}/publish`);
+    return res.data;
   },
 
   async cancelSession(id: string): Promise<any> {
@@ -433,6 +459,13 @@ export const sessionService = {
     });
     return res.data;
   },
+
+  async resendSessionCredentials(sessionId: string, studentId?: string): Promise<{ success: boolean; count: number; message: string }> {
+    const res = await apiClient.post<{ success: boolean; count: number; message: string }>(`/sessions/${sessionId}/resend-credentials`, {
+      student_id: studentId,
+    });
+    return res.data;
+  },
 };
 
 // ==================== ATTEMPTS & CAT EXAM SERVICE ====================
@@ -464,12 +497,13 @@ export const attemptService = {
 
   async recordEvent(
     attemptId: string,
-    eventType: 'blur' | 'focus' | 'tab_switch' | 'heartbeat',
-    payload?: any
+    eventType: 'blur' | 'focus' | 'tab_switch' | 'fullscreen_exit' | 'copy_attempt' | 'devtools_attempt' | 'window_blur' | 'heartbeat' | string,
+    detail?: any
   ): Promise<void> {
     await apiClient.post(`/attempts/${attemptId}/events`, {
       event_type: eventType,
-      payload,
+      detail,
+      payload: detail,
     });
   },
 
@@ -503,7 +537,15 @@ export const attemptService = {
 
 // ==================== RESULTS, APPEALS & CERTIFICATES ====================
 export const resultService = {
-  async getResults(params?: { session_id?: string; search?: string }): Promise<ExamResult[]> {
+  async getResults(params?: {
+    session_id?: string;
+    exam_id?: string;
+    status?: string;
+    passed?: boolean;
+    search?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<ExamResult[]> {
     const res = await apiClient.get<{ data: ExamResult[] }>('/results', { params });
     return res.data.data;
   },
@@ -534,8 +576,13 @@ export const resultService = {
     return res.data.appeal;
   },
 
-  async getAppeals(): Promise<Appeal[]> {
-    const res = await apiClient.get<{ data: Appeal[] }>('/appeals');
+  async getAppeals(params?: {
+    status?: 'open' | 'accepted' | 'rejected';
+    session_id?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<Appeal[]> {
+    const res = await apiClient.get<{ data: Appeal[] }>('/appeals', { params });
     return res.data.data;
   },
 
@@ -567,8 +614,8 @@ export const resultService = {
   },
 
   async verifyCertificate(code: string): Promise<VerifyCertificateResponse> {
-    const res = await apiClient.get<VerifyCertificateResponse>(`/verify/${code}`);
-    return res.data;
+    const res = await apiClient.get<{ certificate?: VerifyCertificateResponse } & VerifyCertificateResponse>(`/verify/${code}`);
+    return (res.data as any).certificate || res.data;
   },
 };
 
@@ -578,11 +625,17 @@ export const userService = {
     search?: string;
     role?: string;
     institution?: string;
+    cohort?: string;
     limit?: number;
     offset?: number;
   }): Promise<PaginatedResponse<StudentProfile>> {
     const res = await apiClient.get<PaginatedResponse<StudentProfile>>('/students', { params });
     return res.data;
+  },
+
+  async getCohorts(): Promise<string[]> {
+    const res = await apiClient.get<{ data: string[] }>('/students/cohorts');
+    return res.data.data;
   },
 
   async getInstitutions(): Promise<string[]> {
@@ -657,9 +710,17 @@ export const userService = {
     await apiClient.delete(`/users/${userId}`);
   },
 
-  async getUsers(params?: { search?: string; role?: string; status?: string }): Promise<User[]> {
-    const res = await apiClient.get<{ data: User[] }>('/users', { params });
-    return res.data.data;
+  async getUsers(params?: {
+    search?: string;
+    role?: string;
+    status?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<User[] & { meta: { total: number; limit: number; offset: number } }> {
+    const res = await apiClient.get<{ data: User[]; meta: { total: number; limit: number; offset: number } }>('/users', { params });
+    const arr = (res.data.data || []) as User[] & { meta: { total: number; limit: number; offset: number } };
+    arr.meta = res.data.meta || { total: arr.length, limit: arr.length, offset: 0 };
+    return arr;
   },
 
   async updateUserStatus(userId: string, status: 'active' | 'suspended'): Promise<void> {
@@ -684,12 +745,16 @@ export const auditService = {
     action?: string;
     entity_type?: string;
     actor_id?: string;
+    search?: string;
     from?: string;
     to?: string;
     limit?: number;
-  }): Promise<AuditLog[]> {
-    const res = await apiClient.get<{ data: AuditLog[] }>('/audit-logs', { params });
-    return res.data.data;
+    offset?: number;
+  }): Promise<AuditLog[] & { meta: { total: number; limit: number; offset: number } }> {
+    const res = await apiClient.get<{ data: AuditLog[]; meta: { total: number; limit: number; offset: number } }>('/audit-logs', { params });
+    const arr = (res.data.data || []) as AuditLog[] & { meta: { total: number; limit: number; offset: number } };
+    arr.meta = res.data.meta || { total: arr.length, limit: arr.length, offset: 0 };
+    return arr;
   },
 };
 
@@ -715,6 +780,11 @@ export const notificationService = {
 
 // ==================== REPORTS SERVICE ====================
 export const reportService = {
+  async getDashboardMetrics(): Promise<any> {
+    const res = await apiClient.get('/dashboard');
+    return res.data?.dashboard;
+  },
+
   async getExamReport(examId: string): Promise<any> {
     const res = await apiClient.get(`/reports/exams/${examId}`);
     return res.data;
@@ -786,3 +856,201 @@ export const settingsService = {
 
 // ==================== UNIRA MAHASISWA SERVICE ====================
 export * from './unira';
+
+
+// ==================== SISTEM & LAYANAN (POLICY BRIEF, NVIVO, SPSS) ====================
+export const servicesService = {
+  // Policy Brief
+  async listPolicyBriefs(search?: string, sector?: string): Promise<PolicyBrief[]> {
+    const res = await apiClient.get<{ items: PolicyBrief[] }>('/services/policy-briefs', { params: { search, sector } });
+    return res.data.items;
+  },
+  async getPolicyBrief(id: string): Promise<PolicyBrief> {
+    const res = await apiClient.get<{ item: PolicyBrief }>('/services/policy-briefs/' + id);
+    return res.data.item;
+  },
+  async createPolicyBrief(data: Partial<PolicyBrief>): Promise<PolicyBrief> {
+    const res = await apiClient.post<{ item: PolicyBrief }>('/services/policy-briefs', data);
+    return res.data.item;
+  },
+  async deletePolicyBrief(id: string): Promise<void> {
+    await apiClient.delete('/services/policy-briefs/' + id);
+  },
+  getPolicyBriefDownloadUrl(id: string): string {
+    return API_BASE_URL + '/services/policy-briefs/' + id + '/download';
+  },
+  getPolicyBriefFileUrl(id: string): string {
+    return API_BASE_URL + '/services/policy-briefs/' + id + '/file';
+  },
+
+  // NVivo Resources
+  async listNvivoResources(category?: string): Promise<NvivoResource[]> {
+    const res = await apiClient.get<{ items: NvivoResource[] }>('/services/nvivo-resources', { params: { category } });
+    return res.data.items;
+  },
+  async getNvivoResource(id: string): Promise<NvivoResource> {
+    const res = await apiClient.get<{ item: NvivoResource }>('/services/nvivo-resources/' + id);
+    return res.data.item;
+  },
+  async createNvivoResource(data: Partial<NvivoResource>): Promise<NvivoResource> {
+    const res = await apiClient.post<{ item: NvivoResource }>('/services/nvivo-resources', data);
+    return res.data.item;
+  },
+  async deleteNvivoResource(id: string): Promise<void> {
+    await apiClient.delete('/services/nvivo-resources/' + id);
+  },
+  getNvivoResourceDownloadUrl(id: string): string {
+    return API_BASE_URL + '/services/nvivo-resources/' + id + '/download';
+  },
+
+  // SPSS Practices
+  async getMySpssPractices(): Promise<{ items: SpssPractice[]; has_access: boolean }> {
+    const res = await apiClient.get<{ items: SpssPractice[]; has_access?: boolean }>('/services/spss/my-practices');
+    return {
+      items: res.data.items || [],
+      has_access: res.data.has_access ?? true,
+    };
+  },
+  async getAllSpssPracticesAdmin(): Promise<SpssPractice[]> {
+    const res = await apiClient.get<{ items: SpssPractice[] }>('/services/spss/all-practices');
+    return res.data.items;
+  },
+  async getSpssPractice(id: string): Promise<SpssPractice> {
+    const res = await apiClient.get<{ item: SpssPractice }>('/services/spss/practices/' + id);
+    return res.data.item;
+  },
+  async createSpssPractice(data: Partial<SpssPractice>): Promise<SpssPractice> {
+    const res = await apiClient.post<{ item: SpssPractice }>('/services/spss/practices', data);
+    return res.data.item;
+  },
+  async updateSpssPractice(id: string, data: Partial<SpssPractice>): Promise<SpssPractice> {
+    const res = await apiClient.put<{ item: SpssPractice }>('/services/spss/practices/' + id, data);
+    return res.data.item;
+  },
+  async deleteSpssPractice(id: string): Promise<void> {
+    await apiClient.delete('/services/spss/practices/' + id);
+  },
+  async simulateSpssRespondents(id: string, count = 30): Promise<SpssPractice> {
+    const res = await apiClient.post<{ item: SpssPractice; message: string }>('/services/spss/practices/' + id + '/simulate', { count });
+    return res.data.item;
+  },
+  getSpssCsvUrl(id: string): string {
+    return API_BASE_URL + '/services/spss/practices/' + id + '/export/csv';
+  },
+  getSpssSyntaxUrl(id: string): string {
+    return API_BASE_URL + '/services/spss/practices/' + id + '/export/sps';
+  },
+  // NVivo Practices
+  async getMyNvivoPractices(): Promise<{ items: NvivoPractice[]; has_access: boolean }> {
+    const res = await apiClient.get<{ items: NvivoPractice[]; has_access?: boolean }>('/services/nvivo/my-practices');
+    return {
+      items: res.data.items || [],
+      has_access: res.data.has_access ?? true,
+    };
+  },
+  async getAllNvivoPracticesAdmin(): Promise<NvivoPractice[]> {
+    const res = await apiClient.get<{ items: NvivoPractice[] }>('/services/nvivo/all-practices');
+    return res.data.items;
+  },
+  async getNvivoPractice(id: string): Promise<NvivoPractice> {
+    const res = await apiClient.get<{ item: NvivoPractice }>('/services/nvivo/practices/' + id);
+    return res.data.item;
+  },
+  async createNvivoPractice(data: Partial<NvivoPractice>): Promise<NvivoPractice> {
+    const res = await apiClient.post<{ item: NvivoPractice }>('/services/nvivo/practices', data);
+    return res.data.item;
+  },
+  async updateNvivoPractice(id: string, data: Partial<NvivoPractice>): Promise<NvivoPractice> {
+    const res = await apiClient.put<{ item: NvivoPractice }>('/services/nvivo/practices/' + id, data);
+    return res.data.item;
+  },
+  async deleteNvivoPractice(id: string): Promise<void> {
+    await apiClient.delete('/services/nvivo/practices/' + id);
+  },
+  async simulateNvivoPractice(id: string): Promise<NvivoPractice> {
+    const res = await apiClient.post<{ item: NvivoPractice; message: string }>('/services/nvivo/practices/' + id + '/simulate');
+    return res.data.item;
+  },
+  getNvivoTranscriptExportUrl(id: string): string {
+    return API_BASE_URL + '/services/nvivo/practices/' + id + '/export/transcript';
+  },
+  getNvivoCodebookExportUrl(id: string): string {
+    return API_BASE_URL + '/services/nvivo/practices/' + id + '/export/codebook';
+  },
+  // Service Permissions
+  async getMyServiceAccess(): Promise<{ spss: boolean; nvivo: boolean }> {
+    const res = await apiClient.get<{ spss: boolean; nvivo: boolean }>('/services/my-access');
+    return res.data;
+  },
+  async getServicePermissions(service: 'spss' | 'nvivo', search?: string): Promise<ServiceAccessUser[]> {
+    const res = await apiClient.get<{ users: ServiceAccessUser[] }>('/services/permissions', {
+      params: { service, search },
+    });
+    return res.data.users;
+  },
+  async toggleServicePermission(userId: string, service: 'spss' | 'nvivo', granted: boolean): Promise<void> {
+    await apiClient.post('/services/permissions/toggle', { user_id: userId, service, granted });
+  },
+  async grantServicePermissionByIdentifier(identifier: string, service: 'spss' | 'nvivo'): Promise<{ message: string; user: any }> {
+    const res = await apiClient.post<{ message: string; user: any }>('/services/permissions/grant-by-identifier', { identifier, service });
+    return res.data;
+  },
+  async batchSetServiceAccess(userIds: string[], service: 'spss' | 'nvivo', granted: boolean): Promise<void> {
+    await apiClient.post('/services/permissions/batch', { user_ids: userIds, service, granted });
+  },
+  // ==================== THESES & SKRIPSI REPOSITORY ====================
+  async listTheses(filters?: {
+    search?: string;
+    department?: string;
+    degree?: string;
+    year?: number;
+    cohort?: string;
+  }): Promise<Thesis[]> {
+    const res = await apiClient.get<{ items: Thesis[] }>('/services/theses', { params: filters });
+    return res.data.items;
+  },
+  async getThesisStats(): Promise<ThesisStats> {
+    const res = await apiClient.get<{ stats: ThesisStats }>('/services/theses/stats');
+    return res.data.stats;
+  },
+  async getThesis(id: string): Promise<Thesis> {
+    const res = await apiClient.get<{ item: Thesis }>('/services/theses/' + id);
+    return res.data.item;
+  },
+  async createThesis(data: Partial<Thesis>): Promise<Thesis> {
+    const res = await apiClient.post<{ item: Thesis }>('/services/theses', data);
+    return res.data.item;
+  },
+  async uploadThesesArchive(
+    archiveData: string,
+    archiveName: string,
+    defaultDepartment?: string,
+    defaultDegree: 'S1' = 'S1',
+    defaultYear?: number
+  ): Promise<{ success: boolean; message: string; total_extracted: number; saved_count: number; items: Thesis[] }> {
+    const res = await apiClient.post<{
+      success: boolean;
+      message: string;
+      total_extracted: number;
+      saved_count: number;
+      items: Thesis[];
+    }>('/services/theses/upload-archive', {
+      archive_data: archiveData,
+      archive_name: archiveName,
+      default_department: defaultDepartment,
+      default_degree: defaultDegree,
+      default_year: defaultYear,
+    });
+    return res.data;
+  },
+  async updateThesis(id: string, data: Partial<Thesis>): Promise<Thesis> {
+    const res = await apiClient.put<{ item: Thesis }>('/services/theses/' + id, data);
+    return res.data.item;
+  },
+  async deleteThesis(id: string): Promise<void> {
+    await apiClient.delete('/services/theses/' + id);
+  },
+  getThesisDownloadUrl(id: string): string {
+    return API_BASE_URL + '/services/theses/' + id + '/download';
+  },
+};

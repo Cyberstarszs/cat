@@ -174,84 +174,120 @@ export const ResultPage: React.FC = () => {
         </Link>
       </div>
 
-      {/* Main Score Card */}
-      <Card
-        hasShadow
-        className={`text-center py-10 px-8 border-2 ${
-          passed ? 'border-[#287a58]' : 'border-[#b63b48]'
-        } animate-in fade-in duration-200`}
-      >
-        <div className="inline-flex items-center justify-center w-16 h-16 rounded-full mb-4 bg-[#faf9fc]">
-          {passed ? (
-            <CheckCircle2 className="w-10 h-10 text-[#287a58]" />
-          ) : (
-            <XCircle className="w-10 h-10 text-[#b63b48]" />
-          )}
-        </div>
-
-        <div className="eyebrow mb-1">
-          HASIL EVALUASI AKHIR
-        </div>
-        <h1 className="font-display font-bold text-3xl md:text-4xl text-[#24212b] mb-2">
-          {passed ? 'Dinyatakan Lulus' : 'Belum Memenuhi Ambang Batas'}
-        </h1>
-        <p className="text-xs text-[#595562] max-w-md mx-auto mb-8">
-          Ujian: <strong>{result.exam_title || result.session_name}</strong>
-        </p>
-
-        {/* Score Dial */}
-        <div className="inline-block p-6 bg-[#faf9fc] rounded-[8px] border border-[#e6e1eb] min-w-[240px] mb-8">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#595562] mb-1">
-            Nilai Akhir
+      {/* Status Card: Menunggu Publikasi atau Hasil Akhir */}
+      {result.status === 'pending_publication' || result.score === null ? (
+        <Card
+          hasShadow
+          className="text-center py-12 px-8 border-2 border-[#583682] animate-in fade-in duration-200"
+        >
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full mb-4 bg-[#f4effa] text-[#583682]">
+            <CheckCircle2 className="w-10 h-10 text-[#583682]" />
           </div>
-          <div
-            className={`font-display font-extrabold text-5xl md:text-6xl ${
-              passed ? 'text-[#287a58]' : 'text-[#b63b48]'
-            }`}
-          >
-            {result.score}
-          </div>
-          <div className="text-xs text-[#595562] mt-2 font-medium">
-            Ambang Batas: <strong className="text-[#24212b]">{result.passing_score}</strong> / 100
-          </div>
-        </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-col items-center gap-4 pt-4 border-t border-[#e6e1eb]">
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            {passed && result.certificate_id && (
-              <Button
-                variant="primary"
-                onClick={handleDownloadPDF}
-                isLoading={downloading}
-                leftIcon={<Download className="w-4 h-4" />}
-                className="bg-[#287a58] border-[#287a58] hover:bg-[#206346]"
-              >
-                Unduh Sertifikat PDF
+          <div className="eyebrow mb-1 text-[#583682]">
+            LEMBAR UJIAN BERHASIL DIKUMPULKAN
+          </div>
+          <h1 className="font-display font-bold text-2xl md:text-3xl text-[#24212b] mb-3">
+            Hasil Ujian Sedang Diproses
+          </h1>
+          <p className="text-xs text-[#595562] max-w-md mx-auto mb-6 leading-relaxed">
+            Seluruh jawaban Anda untuk ujian <strong>{result.exam_title || result.session_name}</strong> telah tersimpan dengan aman di server LOGIC: Leadership, Governance, Innovation, & Connectifity. Panitia ujian sedang melakukan rekapitulasi nilai dan verifikasi kelulusan.
+          </p>
+
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#faf9fc] border border-[#d8cde6] text-xs font-semibold text-[#583682] mb-8">
+            <span className="w-2 h-2 rounded-full bg-[#583682] animate-ping" />
+            Status: Menunggu Publikasi Resmi Panitia
+          </div>
+
+          <div className="flex justify-center gap-4 pt-4 border-t border-[#e6e1eb]">
+            <Link to="/dashboard">
+              <Button variant="secondary" leftIcon={<ArrowLeft className="w-4 h-4" />}>
+                Kembali ke Beranda
               </Button>
-            )}
-
-            <Button
-              variant="secondary"
-              onClick={() => setAppealModalOpen(true)}
-              leftIcon={<HelpCircle className="w-4 h-4" />}
-            >
-              {result.has_appeal ? 'Lihat Sanggahan' : 'Ajukan Sanggahan'}
-            </Button>
-
+            </Link>
             <Link to="/history">
-              <Button variant="ghost">Riwayat Ujian</Button>
+              <Button variant="ghost">Lihat Riwayat Ujian</Button>
             </Link>
           </div>
+        </Card>
+      ) : (
+        <Card
+          hasShadow
+          className="text-center py-10 px-8 border-2 border-[#287a58] animate-in fade-in duration-200"
+        >
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full mb-4 bg-[#eaf4ef]">
+            <CheckCircle2 className="w-10 h-10 text-[#287a58]" />
+          </div>
 
-          {passed && result.certificate_id && (
-            <div className="flex items-center justify-center gap-2 text-xs text-[#287a58] bg-[#eaf4ef] border border-[#bce2cf] py-2 px-4 rounded-[6px] max-w-lg mx-auto">
-              <Mail className="w-4 h-4 shrink-0 text-[#287a58]" />
-              <span>Sertifikat kelulusan resmi dengan lampiran PDF juga dikirimkan secara otomatis ke email Anda.</span>
+          <div className="eyebrow mb-1">
+            HASIL EVALUASI AKHIR
+          </div>
+          <h1 className="font-display font-bold text-3xl md:text-4xl text-[#24212b] mb-2">
+            Selamat, Anda Dinyatakan Lulus!
+          </h1>
+          <p className="text-xs text-[#595562] max-w-md mx-auto mb-8">
+            Ujian: <strong>{result.exam_title || result.session_name}</strong>
+          </p>
+
+          {/* Score Dial */}
+          <div className="inline-block p-6 bg-[#faf9fc] rounded-[8px] border border-[#e6e1eb] min-w-[240px] mb-8">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#595562] mb-1">
+              Nilai Akhir
             </div>
-          )}
-        </div>
-      </Card>
+            <div className="font-display font-extrabold text-5xl md:text-6xl text-[#287a58]">
+              {result.score}
+            </div>
+            <div className="text-xs text-[#287a58] mt-2 font-semibold">
+              Status Kelulusan: <strong>Lulus Ujian Kompetensi</strong>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-col items-center gap-4 pt-4 border-t border-[#e6e1eb]">
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              {result.certificate_id ? (
+                <Button
+                  variant="primary"
+                  onClick={handleDownloadPDF}
+                  isLoading={downloading}
+                  leftIcon={<Download className="w-4 h-4" />}
+                  className="bg-[#287a58] border-[#287a58] hover:bg-[#206346]"
+                >
+                  Unduh Sertifikat PDF
+                </Button>
+              ) : (
+                <Link to={`/certificates`}>
+                  <Button
+                    variant="primary"
+                    leftIcon={<Award className="w-4 h-4" />}
+                    className="bg-[#287a58] border-[#287a58] hover:bg-[#206346]"
+                  >
+                    Lihat Sertifikat
+                  </Button>
+                </Link>
+              )}
+
+              <Button
+                variant="secondary"
+                onClick={() => setAppealModalOpen(true)}
+              >
+                {result.has_appeal ? 'Lihat Sanggahan' : 'Ajukan Sanggahan'}
+              </Button>
+
+              <Link to="/history">
+                <Button variant="ghost">Riwayat Ujian</Button>
+              </Link>
+            </div>
+
+            {result.certificate_id && (
+              <div className="flex items-center justify-center gap-2 text-xs text-[#287a58] bg-[#eaf4ef] border border-[#bce2cf] py-2 px-4 rounded-[6px] max-w-lg mx-auto">
+                <Mail className="w-4 h-4 shrink-0 text-[#287a58]" />
+                <span>Sertifikat kelulusan resmi dengan lampiran PDF juga dikirimkan secara otomatis ke email Anda.</span>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
 
       {/* Sanggah (Dispute / Appeal) Modal */}
       <Modal
@@ -335,7 +371,7 @@ export const ResultPage: React.FC = () => {
                 required
                 value={appealReason}
                 onChange={(e) => setAppealReason(e.target.value)}
-                placeholder="Alasan sanggahan"
+                placeholder="Alasan"
                 className="w-full p-3 bg-white border border-[#e6e1eb] rounded-[6px] text-xs text-[#24212b] outline-none focus:border-[#583682]"
               />
             </div>

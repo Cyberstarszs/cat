@@ -18,10 +18,10 @@ const examSchema = z.object({
   code: z.string().min(2).max(30),
   title: z.string().min(3).max(200),
   description: z.string().optional().nullable(),
-  year: z.coerce.number().int().min(1900).max(2100).optional().default(new Date().getFullYear()),
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional().default(String(new Date().getFullYear())),
   duration_minutes: z.number().int().positive().optional().default(90),
   question_count: z.number().int().positive().optional().default(100),
-  passing_score: z.number().min(0).max(100),
+  passing_score: z.number().min(0).max(100).optional().default(0),
   shuffle_questions: z.boolean().optional(),
   shuffle_options: z.boolean().optional(),
   max_attempts_per_student: z.number().int().min(1).optional(),
@@ -33,6 +33,7 @@ const examRuleSchema = z.object({
   category_id: z.string().uuid(),
   difficulty: z.number().int().min(1).max(3).optional().nullable(),
   question_count: z.number().int().positive(),
+  selected_question_ids: z.array(z.string().uuid()).optional().nullable(),
 });
 
 export const examRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => {
@@ -185,10 +186,13 @@ export const examRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
     preHandler: [requireRoles(['admin'])],
     handler: async (request, reply) => {
       const { id, ruleId } = request.params as { id: string; ruleId: string };
-      const parse = z.object({ question_count: z.number().int().positive() }).safeParse(request.body);
-      if (!parse.success) throw new AppError('VALIDATION_FAILED', 'Format jumlah soal salah', parse.error.format());
+      const parse = z.object({
+        question_count: z.number().int().positive(),
+        selected_question_ids: z.array(z.string().uuid()).optional().nullable(),
+      }).safeParse(request.body);
+      if (!parse.success) throw new AppError('VALIDATION_FAILED', 'Format jumlah soal atau pilihan butir soal salah', parse.error.format());
 
-      const result = await updateExamRule(id, ruleId, parse.data.question_count, request.user!.id, request.ip);
+      const result = await updateExamRule(id, ruleId, parse.data, request.user!.id, request.ip);
       return reply.send({ success: true, rule: result });
     },
   });
