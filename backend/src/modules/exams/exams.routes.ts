@@ -14,20 +14,29 @@ import {
   validateQuestionPoolSufficiency,
 } from './exams.service.js';
 
-const examSchema = z.object({
+const examBaseSchema = z.object({
   code: z.string().min(2).max(30),
   title: z.string().min(3).max(200),
   description: z.string().optional().nullable(),
-  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional().default(String(new Date().getFullYear())),
-  duration_minutes: z.number().int().positive().optional().default(90),
-  question_count: z.number().int().positive().optional().default(100),
-  passing_score: z.number().min(0).max(100).optional().default(0),
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional(),
+  duration_minutes: z.number().int().positive().optional(),
+  question_count: z.number().int().positive().optional(),
+  passing_score: z.number().min(0).max(100).optional(),
   shuffle_questions: z.boolean().optional(),
   shuffle_options: z.boolean().optional(),
   max_attempts_per_student: z.number().int().min(1).optional(),
   allow_review: z.boolean().optional(),
   status: z.enum(['draft', 'active', 'archived']).optional(),
 });
+
+const examSchema = examBaseSchema.extend({
+  year: z.union([z.string().trim().min(1).max(50), z.number()]).transform((v) => String(v).trim()).optional().default(String(new Date().getFullYear())),
+  duration_minutes: z.number().int().positive().optional().default(90),
+  question_count: z.number().int().positive().optional().default(100),
+  passing_score: z.number().min(0).max(100).optional().default(0),
+});
+
+const updateExamSchema = examBaseSchema.partial();
 
 const examRuleSchema = z.object({
   category_id: z.string().uuid(),
@@ -53,16 +62,23 @@ export const examRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
       return reply.send({ data: rows });
     }
 
-    // Admin view
+    // Admin view: agregasi sesi dan aturan komposisi secara terpisah agar tidak terjadi Cartesian product
     const { rows } = await pool.query(
       `SELECT 
         e.*,
-        COUNT(DISTINCT s.id) AS session_count,
-        COALESCE(SUM(r.question_count), 0) AS total_rules_count
+        COALESCE(s_agg.session_count, 0) AS session_count,
+        COALESCE(r_agg.total_rules_count, 0) AS total_rules_count
        FROM exams e
-       LEFT JOIN exam_sessions s ON s.exam_id = e.id
-       LEFT JOIN exam_question_rules r ON r.exam_id = e.id
-       GROUP BY e.id
+       LEFT JOIN (
+         SELECT exam_id, COUNT(*) AS session_count
+         FROM exam_sessions
+         GROUP BY exam_id
+       ) s_agg ON s_agg.exam_id = e.id
+       LEFT JOIN (
+         SELECT exam_id, COALESCE(SUM(question_count), 0) AS total_rules_count
+         FROM exam_question_rules
+         GROUP BY exam_id
+       ) r_agg ON r_agg.exam_id = e.id
        ORDER BY e.created_at DESC;`
     );
 
@@ -123,7 +139,7 @@ export const examRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
     preHandler: [requireRoles(['admin'])],
     handler: async (request, reply) => {
       const { id } = request.params as { id: string };
-      const parse = examSchema.partial().safeParse(request.body);
+      const parse = updateExamSchema.safeParse(request.body);
       if (!parse.success) throw new AppError('VALIDATION_FAILED', 'Format data tidak valid', parse.error.format());
 
       const result = await updateExam(id, parse.data, request.user!.id, request.ip);

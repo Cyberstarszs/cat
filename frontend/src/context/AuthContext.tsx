@@ -105,7 +105,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       res.user?.student_profile?.institution?.toLowerCase() !== 'umum';
 
     const userServicesAccess =
-      (res.user as any)?.services_access || { spss: isMahasiswa, nvivo: isMahasiswa };
+      (res.user as any)?.services_access || { spss: isMahasiswa, nvivo: false };
 
     const userProfile =
       res.user.student_profile || (res.user as any)?.profile || null;

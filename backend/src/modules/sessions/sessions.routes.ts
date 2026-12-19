@@ -89,7 +89,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
         COUNT(DISTINCT se.id) AS enrolled_count
       FROM exam_sessions s
       JOIN exams e ON e.id = s.exam_id
-      LEFT JOIN session_enrollments se ON se.session_id = s.id
+      LEFT JOIN session_enrollments se ON se.session_id = s.id AND se.status <> 'cancelled'
       WHERE s.status <> 'cancelled' AND s.status <> 'draft' AND now() < s.ends_at
       GROUP BY s.id, e.id
       ORDER BY s.starts_at ASC
@@ -109,7 +109,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
         offset?: string;
       };
 
-      const limit = Math.min(Math.max(parseInt(query.limit || '25', 10), 1), 100);
+      const limit = Math.min(Math.max(parseInt(query.limit || '100', 10), 1), 500);
       const offset = Math.max(parseInt(query.offset || '0', 10), 0);
 
       const conditions: string[] = [];
@@ -154,10 +154,24 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
           COUNT(DISTINCT se.id) AS enrolled_count
         FROM exam_sessions s
         JOIN exams e ON e.id = s.exam_id
-        LEFT JOIN session_enrollments se ON se.session_id = s.id
+        LEFT JOIN session_enrollments se ON se.session_id = s.id AND se.status <> 'cancelled'
         ${whereClause}
         GROUP BY s.id, e.id
-        ORDER BY s.starts_at DESC
+        ORDER BY 
+          CASE 
+            WHEN s.status = 'cancelled' THEN 5
+            WHEN now() >= s.ends_at OR EXISTS (
+              SELECT 1 FROM results r 
+              JOIN attempts a ON a.id = r.attempt_id 
+              JOIN session_enrollments se ON se.id = a.enrollment_id 
+              WHERE se.session_id = s.id AND r.status = 'published'
+            ) THEN 4
+            WHEN s.status = 'draft' THEN 3
+            WHEN now() < s.starts_at THEN 2
+            ELSE 1
+          END ASC,
+          s.created_at DESC,
+          s.starts_at DESC
         LIMIT $${idx++} OFFSET $${idx++};
       `;
       params.push(limit, offset);
@@ -207,7 +221,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
           COUNT(DISTINCT se.id) AS enrolled_count
          FROM exam_sessions s
          JOIN exams e ON e.id = s.exam_id
-         LEFT JOIN session_enrollments se ON se.session_id = s.id
+         LEFT JOIN session_enrollments se ON se.session_id = s.id AND se.status <> 'cancelled'
          WHERE s.id = $1
          GROUP BY s.id, e.id;`,
         [id]
@@ -231,7 +245,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
         `SELECT s.*, e.duration_minutes, COUNT(se.id) AS enrolled_count
          FROM exam_sessions s
          JOIN exams e ON e.id = s.exam_id
-         LEFT JOIN session_enrollments se ON se.session_id = s.id
+         LEFT JOIN session_enrollments se ON se.session_id = s.id AND se.status <> 'cancelled'
          WHERE s.id = $1
          GROUP BY s.id, e.duration_minutes;`,
         [id]
@@ -424,7 +438,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
          JOIN student_profiles sp ON sp.user_id = u.id
          LEFT JOIN attempts a ON a.enrollment_id = se.id AND a.status <> 'void'
          LEFT JOIN results r ON r.attempt_id = a.id
-         WHERE se.session_id = $1
+         WHERE se.session_id = $1 AND se.status <> 'cancelled'
          ORDER BY sp.identifier ASC;`,
         [id]
       );
@@ -576,7 +590,7 @@ export const sessionRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
           r.score, r.passed,
           COUNT(DISTINCT ans.attempt_question_id) FILTER (WHERE ans.selected_option_id IS NOT NULL) AS answered_count,
           COUNT(DISTINCT ans.attempt_question_id) FILTER (WHERE ans.is_flagged = true) AS flagged_count,
-          COUNT(DISTINCT ae.id) FILTER (WHERE ae.event_type IN ('tab_switch', 'fullscreen_exit', 'window_blur', 'blur', 'copy_attempt', 'devtools_attempt')) AS violation_count
+          COUNT(DISTINCT ae.id) FILTER (WHERE ae.event_type IN ('tab_switch', 'fullscreen_exit', 'devtools_attempt')) AS violation_count
          FROM session_enrollments se
          JOIN student_profiles sp ON sp.user_id = se.student_id
          LEFT JOIN attempts a ON a.enrollment_id = se.id

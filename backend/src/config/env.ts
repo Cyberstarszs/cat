@@ -29,7 +29,7 @@ const envSchema = z.object({
   SMTP_SECURE: z.coerce.boolean().optional().default(false),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM_NAME: z.string().optional().default('CAT FIA Universitas Madura'),
+  SMTP_FROM_NAME: z.string().optional().default('LOGIC FIA Universitas Madura'),
   SMTP_FROM_EMAIL: z.string().optional().default('chris02311p@gmail.com'),
 });
 

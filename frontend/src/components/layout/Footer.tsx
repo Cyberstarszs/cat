@@ -122,7 +122,7 @@ export const Footer: React.FC<FooterProps> = ({ minimal = false }) => {
             </button>
           </div>
           <div style={{ marginTop: '10px', fontSize: '12px', color: '#8f8993', lineHeight: '1.5' }}>
-            <span>Layanan Laboratorium CAT:</span>
+            <span>Layanan Laboratorium LOGIC:</span>
             <br />
             <strong style={{ color: '#dacbe8' }}>Senin – Jumat: 08.00 – 16.00 WIB</strong>
           </div>

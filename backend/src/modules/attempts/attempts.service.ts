@@ -190,27 +190,29 @@ export async function startExamAttempt(
     if (rules.length > 0) {
       for (const rule of rules) {
         const alreadySelected = selectedQuestionVersions.map((q) => q.questionVersionId);
-        const diffCond = rule.difficulty ? `AND qv.difficulty = ${rule.difficulty}` : '';
-        const effectiveYear = s.exam_year || s.question_year || null;
+        const effectiveYear = s.question_year || s.exam_year || null;
 
         let sampled: Array<{ question_version_id: string }> = [];
 
         // 1. Jika admin memilih soal secara spesifik untuk subtes ini
         if (rule.selected_question_ids && Array.isArray(rule.selected_question_ids) && rule.selected_question_ids.length > 0) {
-          const specificExclude = alreadySelected.length > 0 ? `AND qv.id <> ALL($2::uuid[])` : '';
+          const specificParams: any[] = [rule.selected_question_ids, rule.category_id];
+          let specificExclude = '';
+          if (alreadySelected.length > 0) {
+            specificParams.push(alreadySelected);
+            specificExclude = `AND qv.id <> ALL($${specificParams.length}::uuid[])`;
+          }
           const specificQuery = `
             SELECT qv.id AS question_version_id
             FROM questions q
             JOIN question_versions qv ON qv.id = q.current_version_id
             WHERE q.id = ANY($1::uuid[])
+              AND q.category_id = $2
               AND q.status = 'active'
               AND q.deleted_at IS NULL
-              ${specificExclude};
+              ${specificExclude}
+            ORDER BY RANDOM();
           `;
-          const specificParams: any[] = [rule.selected_question_ids];
-          if (alreadySelected.length > 0) {
-            specificParams.push(alreadySelected);
-          }
           const { rows: specificRows } = await client.query(specificQuery, specificParams);
           sampled = specificRows.slice(0, rule.question_count);
         }
@@ -224,6 +226,11 @@ export async function startExamAttempt(
             ...sampled.map((q) => q.question_version_id),
           ];
           const queryParams: any[] = [rule.category_id, needed];
+          let diffCond = '';
+          if (rule.difficulty !== null && rule.difficulty !== undefined) {
+            queryParams.push(rule.difficulty);
+            diffCond = `AND qv.difficulty = $${queryParams.length}`;
+          }
           let yearCond = '';
           if (effectiveYear) {
             queryParams.push(String(effectiveYear).trim());
@@ -263,8 +270,8 @@ export async function startExamAttempt(
         }
       }
     } else {
-      // Fallback jika belum ada aturan komposisi subtes: ambil soal aktif sesuai tahun sesi
-      const effectiveYear = s.exam_year || s.question_year || null;
+      // Fallback jika belum ada aturan komposisi subtes: ambil soal aktif sesuai tahun sesi/ujian
+      const effectiveYear = s.question_year || s.exam_year || null;
       const limitCount = s.question_count || 100;
       const queryParams: any[] = [limitCount];
       let yearCond = '';

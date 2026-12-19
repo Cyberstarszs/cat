@@ -60,6 +60,7 @@ export const ExamRoomPage: React.FC = () => {
   const pendingSyncRef = useRef<{ questionId: string; optionId: string | null; seq: number } | null>(null);
   const violationCountRef = useRef<number>(0);
   const lastViolationTimeRef = useRef<number>(0);
+  const lastMetaKeyPressRef = useRef<number>(0);
   const hasMountedFsRef = useRef<boolean>(false);
 
   // Prevent accidental tab closure or navigation during active exam
@@ -123,7 +124,7 @@ export const ExamRoomPage: React.FC = () => {
 
   // Helper pemicu pelanggaran integritas (Audio alarm + Catat event + Modal peringatan)
   const triggerViolation = useCallback(
-    (type: 'tab_switch' | 'fullscreen_exit' | 'window_blur', reason?: string) => {
+    (type: 'tab_switch' | 'fullscreen_exit' | 'window_blur', reason?: string, shouldPlaySound: boolean = true) => {
       if (loading || submittingRef.current || hasExpiredRef.current) return;
       const now = Date.now();
       if (now - lastViolationTimeRef.current < 1500) return; // Debounce 1.5s
@@ -133,8 +134,10 @@ export const ExamRoomPage: React.FC = () => {
       violationCountRef.current = nextCount;
       setViolationCount(nextCount);
 
-      // Suara alarm peringatan Web Audio API
-      playViolationAlarmSound();
+      // Suara alarm peringatan Web Audio API (hanya jika diaktifkan untuk tipe pelanggaran ini)
+      if (shouldPlaySound) {
+        playViolationAlarmSound();
+      }
 
       // Catat ke server
       if (attemptId) {
@@ -152,15 +155,15 @@ export const ExamRoomPage: React.FC = () => {
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        triggerViolation('tab_switch', 'Peralihan tab / minimize browser');
-      } else if (document.visibilityState === 'visible') {
-        // Bunyikan alarm saat peserta kembali ke tab
-        playViolationAlarmSound();
+        const isWindowsKeyRecent = Date.now() - lastMetaKeyPressRef.current < 3000;
+        // Peringatan suara dinonaktifkan jika pemicunya adalah tombol Windows
+        triggerViolation('tab_switch', 'Peralihan tab / minimize browser', !isWindowsKeyRecent);
       }
     };
 
     const handleWindowBlur = () => {
-      triggerViolation('window_blur', 'Jendela browser kehilangan fokus');
+      // Kehilangan fokus / interaksi tombol Windows tidak membunyikan alarm suara
+      triggerViolation('window_blur', 'Jendela browser kehilangan fokus', false);
     };
 
     const handleWindowFocus = () => {
@@ -395,26 +398,31 @@ export const ExamRoomPage: React.FC = () => {
   useEffect(() => {
     if (loading || finishModalOpen) return;
 
-    // Blokir Salin & Tempel
+    // Blokir Salin & Tempel (Peringatan suara dinonaktifkan)
     const handleClipboard = (e: ClipboardEvent) => {
       e.preventDefault();
-      playViolationAlarmSound();
       if (attemptId) {
         attemptService.recordEvent(attemptId, 'copy_attempt', { action: e.type }).catch(() => {});
       }
     };
 
-    // Blokir Klik Kanan
+    // Blokir Klik Kanan (Peringatan suara dinonaktifkan)
     const handleContextMenu = (e: MouseEvent) => {
       e.preventDefault();
-      playViolationAlarmSound();
       if (attemptId) {
         attemptService.recordEvent(attemptId, 'copy_attempt', { action: 'contextmenu' }).catch(() => {});
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // 1. Blokir DevTools F12
+      // 1. Blokir tombol Windows (Meta / OS key / Win) & pintasan Windows tanpa alarm suara
+      if (e.key === 'Meta' || e.key === 'OS' || e.key === 'Windows' || e.keyCode === 91 || e.keyCode === 92) {
+        e.preventDefault();
+        lastMetaKeyPressRef.current = Date.now();
+        return;
+      }
+
+      // 2. Blokir DevTools F12
       if (e.key === 'F12') {
         e.preventDefault();
         playViolationAlarmSound();
@@ -424,7 +432,7 @@ export const ExamRoomPage: React.FC = () => {
         return;
       }
 
-      // 2. Blokir shortcut DevTools (Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C)
+      // 3. Blokir shortcut DevTools (Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+Shift+C)
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase())) {
         e.preventDefault();
         playViolationAlarmSound();
@@ -434,13 +442,19 @@ export const ExamRoomPage: React.FC = () => {
         return;
       }
 
-      // 3. Blokir Copy-Paste, Save, Print & View Source (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+U, Ctrl+P, Ctrl+S)
+      // 4. Blokir Copy-Paste, Save, Print & View Source (Ctrl+C, Ctrl+V, Ctrl+X, Ctrl+U, Ctrl+P, Ctrl+S) TANPA alarm suara
       if ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'u', 'p', 's'].includes(e.key.toLowerCase())) {
         e.preventDefault();
-        playViolationAlarmSound();
         if (attemptId) {
           attemptService.recordEvent(attemptId, 'copy_attempt', { key: e.key }).catch(() => {});
         }
+        return;
+      }
+
+      // 5. Kombinasi tombol Windows lainnya (Win+...) tanpa alarm suara
+      if (e.metaKey) {
+        e.preventDefault();
+        lastMetaKeyPressRef.current = Date.now();
         return;
       }
 
@@ -525,10 +539,10 @@ export const ExamRoomPage: React.FC = () => {
           <img src={logoImg} alt="LOGIC Logo" className="h-8 w-auto brightness-0 invert" />
           <div className="hidden sm:block border-l border-[#59466f] pl-3">
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#bda8d6] block leading-tight">
-              FIA UNIVERSITAS MADURA · CAT
+              FIA UNIVERSITAS MADURA · LOGIC
             </span>
             <strong className="text-xs font-display text-white block leading-tight truncate max-w-[260px] md:max-w-md">
-              {attempt?.exam_title || 'Uji Kompetensi CAT'}
+              {attempt?.exam_title || 'Uji Kompetensi LOGIC'}
             </strong>
           </div>
         </div>
@@ -1031,7 +1045,7 @@ export const ExamRoomPage: React.FC = () => {
             <div>
               <h3 className="font-display font-bold text-lg text-white">Mode Layar Penuh Diwajibkan</h3>
               <p className="text-xs text-[#bda8d6] mt-2 leading-relaxed">
-                Sistem CAT menerapkan pengawasan ketat. Anda wajib berada dalam mode layar penuh (Full Screen) selama ujian berlangsung untuk mencegah kecurangan.
+                Sistem LOGIC menerapkan pengawasan ketat. Anda wajib berada dalam mode layar penuh (Full Screen) selama ujian berlangsung untuk mencegah kecurangan.
               </p>
             </div>
             {violationCount > 0 && (

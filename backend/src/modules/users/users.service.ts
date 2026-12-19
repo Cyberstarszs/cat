@@ -124,7 +124,7 @@ export async function createStudentUser(
   const cleanEmail = data.email.toLowerCase().trim();
   const userRole = data.role === 'umum' ? 'umum' : 'mahasiswa';
 
-  let cleanIdentifier = data.identifier?.trim() || '';
+  let cleanIdentifier = (data.identifier?.trim() || '').toUpperCase();
   if (userRole === 'mahasiswa') {
     if (!cleanIdentifier) {
       throw new AppError('VALIDATION_FAILED', 'NIM wajib diisi secara manual untuk mahasiswa.');
@@ -155,11 +155,27 @@ export async function createStudentUser(
     throw new AppError('VALIDATION_FAILED', `Email "${cleanEmail}" sudah terdaftar.`);
   }
 
-  const existingIdentifier = await prisma.student_profiles.findUnique({
-    where: { identifier: cleanIdentifier },
-  });
-  if (existingIdentifier) {
-    throw new AppError('VALIDATION_FAILED', `${userRole === 'mahasiswa' ? 'NIM' : 'Nomor Peserta'} "${cleanIdentifier}" sudah terdaftar.`);
+  // Cek duplikasi NIM secara aman (cek apakah akun aktif atau soft-deleted)
+  const existingIdentifier = await pool.query(
+    `SELECT sp.user_id, u.deleted_at
+     FROM student_profiles sp
+     JOIN users u ON u.id = sp.user_id
+     WHERE upper(sp.identifier) = upper($1);`,
+    [cleanIdentifier]
+  );
+  if (existingIdentifier.rows.length > 0) {
+    const row = existingIdentifier.rows[0];
+    if (row.deleted_at === null) {
+      throw new AppError('VALIDATION_FAILED', `${userRole === 'mahasiswa' ? 'NIM' : 'Nomor Peserta'} "${cleanIdentifier}" sudah terdaftar.`);
+    } else {
+      // Akun sebelumnya sudah dihapus (soft-delete), bebaskan identifier lama agar NIM dapat didaftarkan kembali
+      await pool.query(
+        `UPDATE student_profiles 
+         SET identifier = identifier || '_del_' || substr(md5(random()::text), 1, 6)
+         WHERE user_id = $1;`,
+        [row.user_id]
+      );
+    }
   }
 
   const tempPassword = generateNumeric6DigitPassword();
@@ -279,13 +295,26 @@ export function parseAndPreviewStudentCSV(csvBuffer: Buffer): {
 
   // Pre-mapping nama kolom secara O(1) dari baris pertama, mencegah loop regex berulang
   const keys = Object.keys(records[0] || {});
-  const normalize = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, '');
+  const normalize = (s: string) => s.trim().toLowerCase().replace(/[\s_.\-\/]+/g, '');
 
-  const identifierAliases = ['identifier', 'nomoridentitas', 'nomor_identitas', 'nim', 'nopeserta', 'no_peserta', 'id', 'nomor'];
-  const fullNameAliases = ['fullname', 'full_name', 'nama', 'namalengkap', 'nama_lengkap', 'name'];
-  const emailAliases = ['email', 'alamatemail', 'alamat_email', 'surel'];
-  const institutionAliases = ['institution', 'instansi', 'prodi', 'programstudi', 'program_studi', 'asal', 'universitas', 'sekolah'];
-  const phoneAliases = ['phone', 'telepon', 'nohp', 'no_hp', 'notelepon', 'no_telepon', 'telp', 'handphone', 'hp'];
+  // Alias spesifik NIM / No. Peserta (prioritas utama)
+  const primaryIdAliases = [
+    'nim', 'n.i.m', 'n.i.m.', 'nimnopeserta', 'nopeserta', 'no_peserta', 'nomorpeserta',
+    'nomor_peserta', 'nomoridentitas', 'nomor_identitas', 'identifier', 'nisn', 'idpeserta', 'noid'
+  ];
+  // Alias sekunder hanya jika kolom NIM eksplisit tidak ada dan bukan kolom nomor urut baris (1, 2, 3...)
+  const fallbackIdAliases = ['id', 'nomor'];
+
+  const fullNameAliases = [
+    'fullname', 'full_name', 'nama', 'namalengkap', 'nama_lengkap', 'namapeserta', 'nama_peserta', 'name', 'peserta'
+  ];
+  const emailAliases = ['email', 'alamatemail', 'alamat_email', 'surel', 'e-mail'];
+  const institutionAliases = [
+    'institution', 'instansi', 'prodi', 'programstudi', 'program_studi', 'jurusan', 'asal', 'universitas', 'kampus', 'sekolah', 'fakultas'
+  ];
+  const phoneAliases = [
+    'phone', 'telepon', 'nohp', 'no_hp', 'notelepon', 'no_telepon', 'telp', 'handphone', 'hp', 'wa', 'whatsapp', 'nowhatsapp', 'no_wa'
+  ];
 
   const findKey = (aliases: string[]): string | null => {
     const normAliases = aliases.map(normalize);
@@ -295,7 +324,19 @@ export function parseAndPreviewStudentCSV(csvBuffer: Buffer): {
     return null;
   };
 
-  const idCol = findKey(identifierAliases);
+  // 1. Cari kolom NIM utama terlebih dahulu
+  let idCol = findKey(primaryIdAliases);
+  if (!idCol) {
+    const candidateKey = findKey(fallbackIdAliases);
+    if (candidateKey) {
+      // Pastikan bukan kolom urut baris angka sederhana 1, 2, 3...
+      const sampleVal = (records[0]?.[candidateKey] || '').toString().trim();
+      if (!/^\d{1,3}$/.test(sampleVal) || records.length <= 1) {
+        idCol = candidateKey;
+      }
+    }
+  }
+
   const nameCol = findKey(fullNameAliases);
   const emailCol = findKey(emailAliases);
   const instCol = findKey(institutionAliases);
@@ -314,14 +355,10 @@ export function parseAndPreviewStudentCSV(csvBuffer: Buffer): {
   const seenIdentifiers = new Set<string>();
   const seenEmails = new Set<string>();
 
-  // Sanitize formula injection prefixes (=, +, -, @)
+  // Pembersih field bersih (tanpa menyisipkan tanda petik yang merusak data di database)
   const cleanField = (val: any) => {
     if (typeof val !== 'string') return '';
-    let s = val.trim();
-    if (s.length > 0 && (s[0] === '=' || s[0] === '+' || s[0] === '-' || s[0] === '@')) {
-      s = "'" + s;
-    }
-    return s;
+    return val.trim();
   };
 
   for (let i = 0; i < records.length; i++) {
@@ -329,7 +366,7 @@ export function parseAndPreviewStudentCSV(csvBuffer: Buffer): {
     const rowNum = i + 2; // baris 1 adalah header
     const rowErrors: string[] = [];
 
-    const rawIdentifier = cleanField(idCol ? raw[idCol] : '');
+    const rawIdentifier = cleanField(idCol ? raw[idCol] : '').toUpperCase();
     const fullName = cleanField(nameCol ? raw[nameCol] : '');
     const email = cleanField(emailCol ? raw[emailCol] : '').toLowerCase();
     const rawInstitution = cleanField(instCol ? raw[instCol] : '');
@@ -597,7 +634,16 @@ export async function commitStudentImport(
       const phones = batch.map((b) => b.phone);
       const tempPass = batch.map((b) => b.tempPassword);
 
-      // 1. Batch insert users
+      // 1. Bebaskan profil lama yang berstatus soft-deleted agar tidak memicu bentrok unik
+      await client.query(
+        `UPDATE student_profiles
+         SET identifier = identifier || '_del_' || substr(md5(random()::text), 1, 6)
+         WHERE upper(identifier) = ANY($1::text[])
+           AND user_id IN (SELECT id FROM users WHERE deleted_at IS NOT NULL);`,
+        [idents]
+      );
+
+      // 2. Batch insert users
       await client.query(
         `INSERT INTO users (id, email, password_hash, role, status, must_change_password)
          SELECT u.id, u.email, u.password_hash, u.role::user_role, 'active'::user_status, false
@@ -607,11 +653,11 @@ export async function commitStudentImport(
            $3::text[],
            $4::text[]
          ) AS u(id, email, password_hash, role)
-         ON CONFLICT DO NOTHING;`,
+         ON CONFLICT (id) DO NOTHING;`,
         [userIds, emails, passwordHashes, roles]
       );
 
-      // 2. Batch insert student_profiles
+      // 3. Batch insert student_profiles (dengan upsert anti-orphan)
       await client.query(
         `INSERT INTO student_profiles (user_id, identifier, full_name, institution, phone, initial_password)
          SELECT sp.user_id, sp.identifier, sp.full_name, sp.institution, sp.phone, sp.initial_password
@@ -623,11 +669,17 @@ export async function commitStudentImport(
            $5::varchar[],
            $6::varchar[]
          ) AS sp(user_id, identifier, full_name, institution, phone, initial_password)
-         ON CONFLICT (identifier) DO NOTHING;`,
+         ON CONFLICT (identifier) DO UPDATE SET
+           user_id = EXCLUDED.user_id,
+           full_name = EXCLUDED.full_name,
+           institution = EXCLUDED.institution,
+           phone = EXCLUDED.phone,
+           initial_password = EXCLUDED.initial_password,
+           updated_at = now();`,
         [userIds, idents, names, insts, phones, tempPass]
       );
 
-      // 3. Batch insert user_settings
+      // 4. Batch insert user_settings
       await client.query(
         `INSERT INTO user_settings (user_id, preferences)
          SELECT us.user_id, '{}'::jsonb
@@ -697,12 +749,19 @@ export function downloadImportCredentials(importId: string): string {
   // Remove immediately on download (single-download requirement, Appendix B.2)
   importCredentialsStore.delete(importId);
 
+  const sanitizeExcelCell = (val: string) => {
+    if (typeof val === 'string' && val.length > 0 && ['=', '+', '-', '@'].includes(val[0])) {
+      return `'${val}`;
+    }
+    return val;
+  };
+
   const csvRows = item.credentials.map((c) => ({
-    nomor_identitas: c.identifier,
-    nama: c.name,
-    email: c.email,
+    nomor_identitas: sanitizeExcelCell(c.identifier),
+    nama: sanitizeExcelCell(c.name),
+    email: sanitizeExcelCell(c.email),
     peran: c.role || 'mahasiswa',
-    instansi: c.institution || '-',
+    instansi: sanitizeExcelCell(c.institution || '-'),
     sandi_6_angka: c.tempPassword,
   }));
 

@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import fs from 'fs';
 import path from 'path';
 import { isZipBuffer, parseTextQuestions, parseDocQuestions } from '../../src/modules/questions/doc-parser.js';
+import { parseDocxQuestions } from '../../src/modules/questions/docx-parser.js';
+import AdmZip from 'adm-zip';
 
 describe('doc-parser unit tests', () => {
   it('should correctly identify zip buffer', () => {
@@ -162,5 +164,26 @@ Kunci: A
       expect(parsed[0].options.length).toBe(5);
       expect(parsed[0].correct_key).toBe('B');
     }
+  });
+
+  it('should decode XML entities in DOCX paragraphs (&amp;, &lt;, &gt;, &quot;)', () => {
+    const zip = new AdmZip();
+    const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:r><w:t>1. Prinsip R&amp;D dan syarat x &lt; 5 &amp; y &gt; 2 &quot;uji&quot; adalah...</w:t></w:r></w:p>
+          <w:p><w:r><w:color w:val="FF0000"/><w:t>A. Opsi A &amp; B</w:t></w:r></w:p>
+          <w:p><w:r><w:t>B. Opsi B</w:t></w:r></w:p>
+          <w:p><w:r><w:t>C. Opsi C</w:t></w:r></w:p>
+          <w:p><w:r><w:t>D. Opsi D</w:t></w:r></w:p>
+          <w:p><w:r><w:t>E. Opsi E</w:t></w:r></w:p>
+        </w:body>
+      </w:document>`;
+    zip.addFile('word/document.xml', Buffer.from(docXml, 'utf8'));
+    const parsed = parseDocxQuestions(zip.toBuffer());
+    expect(parsed.length).toBe(1);
+    expect(parsed[0].stem).toBe('Prinsip R&D dan syarat x < 5 & y > 2 "uji" adalah...');
+    expect(parsed[0].options[0].option_text).toBe('Opsi A & B');
+    expect(parsed[0].correct_key).toBe('A');
   });
 });

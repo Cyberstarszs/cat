@@ -258,6 +258,14 @@ export const userRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) =
       throw new AppError('NOT_FOUND');
     }
 
+    // Bebaskan/anomisasikan identifier di student_profiles agar NIM tidak terkunci permanen jika didaftarkan kembali
+    await pool.query(
+      `UPDATE student_profiles 
+       SET identifier = identifier || '_del_' || substr(md5(random()::text), 1, 6)
+       WHERE user_id = $1 AND identifier NOT LIKE '%_del_%';`,
+      [id]
+    );
+
     // Cabut seluruh sesi aktif
     await pool.query(`UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1;`, [id]);
 

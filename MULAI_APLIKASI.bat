@@ -19,8 +19,14 @@ echo.
 
 cd /d "%~dp0"
 
-:: Buka browser secara otomatis setelah jeda 3 detik
-start "" /b cmd /c "timeout /t 3 /nobreak >nul & start http://localhost:5173/"
+:: Deteksi Google Chrome (prioritaskan Chrome, jangan buka Microsoft Edge)
+set "CHROME_EXE="
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+
+:: Buka Google Chrome secara otomatis setelah jeda 3 detik
+start "" /b powershell -WindowStyle Hidden -NoProfile -Command "Start-Sleep -Seconds 3; if (Test-Path '%CHROME_EXE%') { Start-Process -FilePath '%CHROME_EXE%' -ArgumentList 'http://localhost:5173/' } else { try { Start-Process 'chrome.exe' 'http://localhost:5173/' } catch { Start-Process 'http://localhost:5173/' } }"
 
 :: Jalankan lingkungan pengembangan (Backend + Frontend)
 npm run dev

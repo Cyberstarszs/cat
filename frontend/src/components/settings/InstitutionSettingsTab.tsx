@@ -33,7 +33,7 @@ const FIA_UNIRA_DEFAULTS: InstitutionSettings = {
   decan_title: 'Dekan Fakultas Ilmu Administrasi',
   cert_city: 'Pamekasan',
   cert_validity_years: 2,
-  cert_no_prefix: 'CAT-FIA/UNIRA',
+  cert_no_prefix: 'LOGIC-FIA/UNIRA',
 };
 
 export const InstitutionSettingsTab: React.FC = () => {
@@ -88,7 +88,7 @@ export const InstitutionSettingsTab: React.FC = () => {
     year: 'numeric',
   });
 
-  const sampleCertNo = `${form.cert_no_prefix || 'CAT-FIA'}-${new Date().getFullYear()}-0089`;
+  const sampleCertNo = `${form.cert_no_prefix || 'LOGIC-FIA'}-${new Date().getFullYear()}-0089`;
 
   return (
     <div className="space-y-6">
@@ -266,7 +266,7 @@ export const InstitutionSettingsTab: React.FC = () => {
                 <div className="pt-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-t border-[#e6e1eb]">
                   <div className="flex items-center gap-1.5 text-[11px] text-[#595562]">
                     <Info className="w-3.5 h-3.5 text-[#583682] shrink-0" />
-                    <span>Perubahan disimpan permanen ke server CAT FIA UNIRA.</span>
+                    <span>Perubahan disimpan permanen ke server LOGIC FIA UNIRA.</span>
                   </div>
                   <Button
                     type="submit"

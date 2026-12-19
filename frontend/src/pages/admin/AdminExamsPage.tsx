@@ -382,6 +382,7 @@ export const AdminExamsPage: React.FC = () => {
         category_id: cat.id,
         year: examYearTarget,
         status: 'active',
+        limit: 5000,
       });
       setPickerQuestions(
         questions.filter(
@@ -414,6 +415,7 @@ export const AdminExamsPage: React.FC = () => {
         category_id: rule.category_id,
         year: examYearTarget,
         status: 'active',
+        limit: 5000,
       });
       setPickerQuestions(
         questions.filter(
@@ -565,12 +567,14 @@ export const AdminExamsPage: React.FC = () => {
       const specificCats = await examService.getCategories({ year: examYearTarget });
       setRulesCategories(specificCats);
 
-      // Refresh selection to next unassigned category
+      // Refresh selection to next unassigned category (prioritaskan yang memiliki stok > 0)
       const assignedIds = new Set((updated.rules || []).map((r) => r.category_id));
       const unassigned = specificCats.filter((c) => !assignedIds.has(c.id));
       if (unassigned.length > 0) {
-        setSelectedCategory(unassigned[0].id);
-        const nextStock = Number(unassigned[0].active_question_count ?? unassigned[0].question_count ?? 0);
+        const withStock = unassigned.find((c) => Number(c.active_question_count ?? c.question_count ?? 0) > 0);
+        const nextCat = withStock || unassigned[0];
+        setSelectedCategory(nextCat.id);
+        const nextStock = Number(nextCat.active_question_count ?? nextCat.question_count ?? 0);
         setQuestionCount(nextStock);
       }
       fetchExamsAndCategories();

@@ -154,7 +154,7 @@ export const ProfilePage: React.FC = () => {
               Kata sandi akun peserta dikelola oleh <strong>Administrator Sistem</strong> untuk menjaga ketertiban administrasi ujian.
             </p>
             <p>
-              Hubungi pengawas atau panitia ujian CAT FIA jika Anda memerlukan bantuan reset kata sandi.
+              Hubungi pengawas atau panitia ujian LOGIC FIA jika Anda memerlukan bantuan reset kata sandi.
             </p>
           </div>
         </Card>

@@ -139,7 +139,7 @@ export const DetailPage: React.FC = () => {
             </div>
             <div>
               <div className="text-[10px] text-[#595562] uppercase font-bold">Tipe Ujian</div>
-              <div className="font-bold text-sm text-[#24212b]">Asesmen Mandiri CAT</div>
+              <div className="font-bold text-sm text-[#24212b]">Asesmen Mandiri LOGIC</div>
             </div>
           </div>
         </div>

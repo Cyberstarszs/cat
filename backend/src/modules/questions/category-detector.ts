@@ -27,6 +27,7 @@ export function toTitleCase(str: string): string {
     'TOEFL',
     'IELTS',
     'CAT',
+    'LOGIC',
     'IT',
     'HR',
     'UI',

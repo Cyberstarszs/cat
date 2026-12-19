@@ -172,82 +172,28 @@ export const AdminDashboardPage: React.FC = () => {
             },
           ];
         } else {
-          // Realistic Benchmark Baseline for clean demo presentation
-          totalCount = 42;
-          avgScore = 77.8;
-          maxScore = 96.0;
-          minScore = 54.0;
-          calculatedTiers = [
-            {
-              label: 'Sangat Mahir',
-              count: 12,
-              percentage: 29,
-              color: 'bg-[#583682]',
-              badge: 'Grade A',
-              interval: 'Skor 85 – 100',
-            },
-            {
-              label: 'Kompeten',
-              count: 21,
-              percentage: 50,
-              color: 'bg-[#287a58]',
-              badge: 'Grade B',
-              interval: 'Skor 70 – 84',
-            },
-            {
-              label: 'Cukup Kompeten',
-              count: 7,
-              percentage: 17,
-              color: 'bg-[#a96817]',
-              badge: 'Grade C',
-              interval: 'Skor 55 – 69',
-            },
-            {
-              label: 'Tingkat Dasar',
-              count: 2,
-              percentage: 4,
-              color: 'bg-[#8a7f96]',
-              badge: 'Grade D',
-              interval: 'Skor < 55',
-            },
-          ];
+          totalCount = 0;
+          avgScore = 0;
+          maxScore = 0;
+          minScore = 0;
+          calculatedTiers = [];
         }
 
         // 2. Subtest Benchmark Performance
-        const subtestData: BiSubtest[] = [
-          {
-            name: 'Tes Wawasan Kebangsaan (TWK)',
-            code: 'TWK',
-            avgPercentage: 83,
-            status: 'Sangat Baik',
-            color: 'bg-[#287a58]',
-          },
-          {
-            name: 'Tes Karakteristik Pribadi (TKP)',
-            code: 'TKP',
-            avgPercentage: 78,
-            status: 'Optimal',
+        let subtestData: BiSubtest[] = [];
+        if (hasRealResults && categories.length > 0) {
+          subtestData = categories.slice(0, 4).map((c) => ({
+            name: c.name,
+            code: c.code,
+            avgPercentage: 0,
+            status: 'Belum Ada Data',
             color: 'bg-[#583682]',
-          },
-          {
-            name: 'Uji Kompetensi Analisis Kebijakan',
-            code: 'KEBIJAKAN',
-            avgPercentage: 72,
-            status: 'Kompeten',
-            color: 'bg-[#754ead]',
-          },
-          {
-            name: 'Tes Inteligensia Umum (TIU)',
-            code: 'TIU',
-            avgPercentage: 64,
-            status: 'Perlu Penguatan',
-            color: 'bg-[#a96817]',
-          },
-        ];
+          }));
+        }
 
         // 3. Question Bank Category Allocation Distribution
         const colors = ['#583682', '#287a58', '#a96817', '#3b82f6', '#754ead', '#e11d48'];
-        const totalQuestions = questions.length || 1;
+        const totalQuestions = questions.length;
         const catMap = new Map<string, number>();
 
         for (const q of questions) {
@@ -256,7 +202,7 @@ export const AdminDashboardPage: React.FC = () => {
         }
 
         let catShare: BiCategoryShare[] = [];
-        if (catMap.size > 0) {
+        if (catMap.size > 0 && totalQuestions > 0) {
           catShare = Array.from(catMap.entries()).map(([name, count], idx) => ({
             name,
             code: name.slice(0, 4).toUpperCase(),
@@ -264,21 +210,8 @@ export const AdminDashboardPage: React.FC = () => {
             percentage: Math.round((count / totalQuestions) * 100),
             color: colors[idx % colors.length],
           }));
-        } else if (categories.length > 0) {
-          catShare = categories.slice(0, 4).map((c, idx) => ({
-            name: c.name,
-            code: c.code,
-            count: Number(c.active_question_count ?? c.question_count ?? 15),
-            percentage: 25,
-            color: colors[idx % colors.length],
-          }));
         } else {
-          catShare = [
-            { name: 'Tes Wawasan Kebangsaan', code: 'TWK', count: 90, percentage: 35, color: '#583682' },
-            { name: 'Tes Karakteristik Pribadi', code: 'TKP', count: 85, percentage: 33, color: '#287a58' },
-            { name: 'Tes Inteligensia Umum', code: 'TIU', count: 72, percentage: 28, color: '#a96817' },
-            { name: 'Analisis Kebijakan', code: 'AK', count: 11, percentage: 4, color: '#3b82f6' },
-          ];
+          catShare = [];
         }
 
         setBiMetrics({
@@ -289,7 +222,7 @@ export const AdminDashboardPage: React.FC = () => {
           tiers: calculatedTiers,
           subtests: subtestData,
           categoryDistribution: catShare,
-          isSimulated: !hasRealResults,
+          isSimulated: false,
         });
       } catch (err) {
         console.error('Failed to load admin stats', err);
@@ -426,38 +359,50 @@ export const AdminDashboardPage: React.FC = () => {
                   <span className="text-xs text-gray-400">/ 100 rata-rata skor</span>
                 </div>
                 <div className="text-[11px] text-[#706a7c] mt-0.5">
-                  Nilai tertinggi {biMetrics.highestScore} · terendah {biMetrics.lowestScore}
+                  {biMetrics.totalEvaluated > 0
+                    ? `Nilai tertinggi ${biMetrics.highestScore} · terendah ${biMetrics.lowestScore}`
+                    : 'Belum ada ujian yang dievaluasi'}
                 </div>
               </div>
 
               {/* Bar Distribusi Ramping */}
-              <div className="space-y-2.5">
-                {biMetrics.tiers.map((tier) => (
-                  <div key={tier.label} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#24212b] font-medium flex items-center gap-1.5 text-[11px]">
-                        <span className={`w-2 h-2 rounded-full ${tier.color}`}></span>
-                        {tier.label}
-                        <span className="text-[10px] text-gray-400 font-normal">({tier.interval})</span>
-                      </span>
-                      <span className="font-semibold text-[#24212b] text-[11px]">
-                        {tier.percentage}%
-                      </span>
+              {biMetrics.tiers.length > 0 ? (
+                <div className="space-y-2.5">
+                  {biMetrics.tiers.map((tier) => (
+                    <div key={tier.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#24212b] font-medium flex items-center gap-1.5 text-[11px]">
+                          <span className={`w-2 h-2 rounded-full ${tier.color}`}></span>
+                          {tier.label}
+                          <span className="text-[10px] text-gray-400 font-normal">({tier.interval})</span>
+                        </span>
+                        <span className="font-semibold text-[#24212b] text-[11px]">
+                          {tier.percentage}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 bg-[#f4f2f7] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${tier.color} rounded-full transition-all duration-500`}
+                          style={{ width: `${Math.max(tier.percentage, 3)}%` }}
+                        ></div>
+                      </div>
                     </div>
-                    <div className="w-full h-1.5 bg-[#f4f2f7] rounded-full overflow-hidden">
-                      <div
-                        className={`h-full ${tier.color} rounded-full transition-all duration-500`}
-                        style={{ width: `${Math.max(tier.percentage, 3)}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-7 text-center text-xs text-gray-400 bg-[#faf9fc] rounded-lg border border-dashed border-[#e6e1eb]">
+                  Belum ada peserta yang menyelesaikan ujian.
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-[#287a58] flex items-center gap-1.5 font-medium">
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Semua peserta diterbitkan sertifikat resmi.</span>
+            <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-[#706a7c] flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#287a58]" />
+              <span>
+                {biMetrics.totalEvaluated > 0
+                  ? 'Semua peserta diterbitkan sertifikat resmi.'
+                  : 'Sertifikat otomatis diterbitkan setelah sesi ujian.'}
+              </span>
             </div>
           </div>
 
@@ -474,31 +419,39 @@ export const AdminDashboardPage: React.FC = () => {
               </p>
 
               {/* Progress Bar Subtes */}
-              <div className="space-y-3.5">
-                {biMetrics.subtests.map((sub) => (
-                  <div key={sub.code} className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#24212b] text-[11px] truncate max-w-[170px]" title={sub.name}>
-                        {sub.name}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-[#24212b] text-[11px]">{sub.avgPercentage}%</span>
-                        <span className="text-[10px] text-gray-400">({sub.status})</span>
+              {biMetrics.subtests.length > 0 ? (
+                <div className="space-y-3.5">
+                  {biMetrics.subtests.map((sub) => (
+                    <div key={sub.code} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-[#24212b] text-[11px] truncate max-w-[170px]" title={sub.name}>
+                          {sub.name}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-[#24212b] text-[11px]">{sub.avgPercentage}%</span>
+                          <span className="text-[10px] text-gray-400">({sub.status})</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-1.5 bg-[#f4f2f7] rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${sub.color} rounded-full transition-all duration-500`}
+                          style={{ width: `${sub.avgPercentage}%` }}
+                        ></div>
                       </div>
                     </div>
-                    <div className="w-full h-1.5 bg-[#f4f2f7] rounded-full overflow-hidden">
-                      <div
-                        className={`h-full ${sub.color} rounded-full transition-all duration-500`}
-                        style={{ width: `${sub.avgPercentage}%` }}
-                      ></div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-7 text-center text-xs text-gray-400 bg-[#faf9fc] rounded-lg border border-dashed border-[#e6e1eb]">
+                  Belum ada data subtes atau evaluasi ujian.
+                </div>
+              )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-gray-100 text-[11px] text-[#706a7c]">
-              Materi TWK paling dikuasai, TIU membutuhkan penguatan latihan.
+              {biMetrics.subtests.length > 0
+                ? 'Analisis komparatif subtes materi ujian aktif.'
+                : 'Grafik kompetensi akan tampil setelah ujian berlangsung.'}
             </div>
           </div>
 
@@ -557,20 +510,26 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {/* Legenda Bersih 2 Kolom */}
-              <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                {biMetrics.categoryDistribution.slice(0, 4).map((cat) => (
-                  <div key={cat.name} className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }}></span>
-                    <span className="text-[11px] text-[#24212b] truncate font-medium">{cat.name}</span>
-                    <span className="text-[10px] text-gray-400 ml-auto">{cat.percentage}%</span>
-                  </div>
-                ))}
-              </div>
+              {biMetrics.categoryDistribution.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                  {biMetrics.categoryDistribution.slice(0, 4).map((cat) => (
+                    <div key={cat.name} className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.color }}></span>
+                      <span className="text-[11px] text-[#24212b] truncate font-medium">{cat.name}</span>
+                      <span className="text-[10px] text-gray-400 ml-auto">{cat.percentage}%</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-2 text-center text-xs text-gray-400">
+                  Bank soal masih kosong.
+                </div>
+              )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
               <span>Stok soal siap diacak</span>
-              <span className="font-semibold text-[#583682]">Multi-Batch Aktif</span>
+              <span className="font-semibold text-[#583682]">{stats.questionsCount > 0 ? 'Multi-Batch Aktif' : 'Kosong'}</span>
             </div>
           </div>
         </div>

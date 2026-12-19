@@ -209,9 +209,7 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
     const canAccessSpss = user?.services_access
       ? Boolean(user.services_access.spss)
       : isMahasiswa;
-    const canAccessNvivo = user?.services_access
-      ? Boolean(user.services_access.nvivo)
-      : isMahasiswa;
+    const canAccessNvivo = Boolean(user?.services_access?.nvivo);
 
     navItems = [
       {
@@ -320,7 +318,7 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
                   className="w-full py-2.5 px-4 rounded bg-[#583682] text-white font-bold text-xs text-center"
                   onClick={() => handleNav('/login')}
                 >
-                  Masuk Akun CAT
+                  Masuk Akun LOGIC
                 </button>
               ) : user?.role === 'admin' ? (
                 <div className="flex flex-col gap-2 w-full pt-2 border-t border-[#e6e1eb]">
@@ -369,7 +367,7 @@ export const Navbar: React.FC<NavbarProps> = ({ minimal = false }) => {
               type="button"
               className="header-cta-btn"
               onClick={() => handleNav('/login')}
-              aria-label="Masuk ke Akun CAT"
+              aria-label="Masuk ke Akun LOGIC"
             >
               <FigmaIcon name="shield" size={14} />
               <span>Masuk Akun</span>

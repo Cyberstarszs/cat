@@ -615,7 +615,7 @@ export const AdminSettingsPage: React.FC = () => {
                 Ringkasan Kebijakan Sistem
               </h5>
               <p className="text-xs text-[#595562] leading-relaxed">
-                Panduan standar teknis penilaian, prinsip zero-trust server timer, dan arsitektur keamanan CAT FIA UNIRA.
+                Panduan standar teknis penilaian, prinsip zero-trust server timer, dan arsitektur keamanan LOGIC FIA UNIRA.
               </p>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#583682] pt-2 border-t border-dashed border-[#e6e1eb]">

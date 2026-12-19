@@ -43,6 +43,17 @@ interface SectionBlock {
   items: RawParaItem[];
 }
 
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Umum'): ParsedQuestion[] {
   const zip = new AdmZip(buffer);
   const docEntry = zip.getEntry('word/document.xml');
@@ -66,7 +77,7 @@ export function parseDocxQuestions(buffer: Buffer, defaultCategory: string = 'Um
     const texts: string[] = [];
     let tMatch;
     while ((tMatch = tRegex.exec(pXml)) !== null) {
-      texts.push(tMatch[1]);
+      texts.push(decodeXmlEntities(tMatch[1]));
     }
     const fullText = texts.join('').trim();
     if (!fullText) continue;

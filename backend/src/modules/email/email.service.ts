@@ -73,7 +73,7 @@ export async function queueCertificateEmail(
   const institution = await getInstitutionSettings();
   const verifyUrl = `${env.BASE_URL.replace(/\/api\/v1\/?$/, '').replace(/\/+$/, '')}/verify/${data.verification_code}`;
 
-  const subject = `[${institution.cert_no_prefix || 'CAT FIA UNIRA'}] Sertifikat Kelulusan Uji Kompetensi - ${data.student_name} (${data.identifier})`;
+  const subject = `[${institution.cert_no_prefix || 'LOGIC FIA UNIRA'}] Sertifikat Kelulusan Uji Kompetensi - ${data.student_name} (${data.identifier})`;
 
   // HTML Body dengan inline CSS & table layout anti-spam (kompatibel penuh dengan seluruh versi Gmail web & mobile)
   const bodyHtml = `
@@ -104,7 +104,7 @@ export async function queueCertificateEmail(
             <td style="padding: 28px 24px;">
               <div style="font-size: 15px; font-weight: 700; margin-bottom: 12px; color: #24212b;">Yth. Saudara/i ${data.student_name},</div>
               <p style="font-size: 13.5px; line-height: 1.6; color: #524d5b; margin: 0 0 20px 0;">
-                Selamat! Anda telah dinyatakan <strong style="color: #287a58;">LULUS</strong> pada pelaksanaan Uji Kompetensi Berbasis Komputer (CAT). 
+                Selamat! Anda telah dinyatakan <strong style="color: #287a58;">LULUS</strong> pada pelaksanaan Uji Kompetensi LOGIC. 
                 Berikut rincian kelulusan dan dokumen sertifikat resmi Anda:
               </p>
 
@@ -188,7 +188,7 @@ ${institution.faculty_name} — ${institution.university_name}
 
 Yth. Saudara/i ${data.student_name},
 
-Selamat! Anda telah dinyatakan LULUS pada ujian kompetensi CAT.
+Selamat! Anda telah dinyatakan LULUS pada ujian kompetensi LOGIC.
 Rincian Sertifikat Anda:
 - Nama: ${data.student_name}
 - NIM / Identitas: ${data.identifier}
@@ -315,7 +315,7 @@ export async function queueSessionCredentialsBatch(
       );
     }
 
-    const subject = `[CAT FIA UNIRA] Jadwal & Akun Login Ujian: ${session.name} - ${st.full_name} (${st.identifier})`;
+    const subject = `[LOGIC FIA UNIRA] Jadwal & Akun Login Ujian: ${session.name} - ${st.full_name} (${st.identifier})`;
 
     // HTML Body dengan layout anti-spam profesional
     const bodyHtml = `
@@ -336,7 +336,7 @@ export async function queueSessionCredentialsBatch(
           <!-- Header -->
           <tr>
             <td style="background-color: #432468; background: linear-gradient(135deg, #352148 0%, #583682 60%, #6e46a3 100%); padding: 30px 24px; text-align: center; color: #ffffff;">
-              <h1 style="margin: 0 0 6px 0; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; color: #ffffff;">JADWAL & AKUN LOGIN UJIAN CAT</h1>
+              <h1 style="margin: 0 0 6px 0; font-size: 18px; font-weight: 700; letter-spacing: 0.5px; color: #ffffff;">JADWAL & AKUN LOGIN UJIAN LOGIC</h1>
               <p style="margin: 0; font-size: 13px; opacity: 0.92; color: #f2eefa;">${institution.faculty_name} — ${institution.university_name}</p>
             </td>
           </tr>
@@ -346,7 +346,7 @@ export async function queueSessionCredentialsBatch(
             <td style="padding: 28px 24px;">
               <div style="font-size: 15px; font-weight: 700; margin-bottom: 12px; color: #24212b;">Yth. Saudara/i ${st.full_name},</div>
               <p style="font-size: 13.5px; line-height: 1.6; color: #524d5b; margin: 0 0 20px 0;">
-                Anda telah resmi terdaftar sebagai peserta pelaksanaan <strong>Uji Kompetensi Berbasis Komputer (CAT)</strong>. 
+                Anda telah resmi terdaftar sebagai peserta pelaksanaan <strong>Uji Kompetensi LOGIC</strong>. 
                 Simpan informasi jadwal dan akun login di bawah ini untuk mengakses sistem ujian:
               </p>
 
@@ -395,7 +395,7 @@ export async function queueSessionCredentialsBatch(
                 <tr>
                   <td align="center">
                     <a href="${loginUrl}" target="_blank" style="display: inline-block; background-color: #583682; color: #ffffff !important; text-decoration: none; padding: 13px 28px; border-radius: 6px; font-size: 13.5px; font-weight: 700; letter-spacing: 0.3px;">
-                      Masuk ke Portal Ujian CAT &rarr;
+                      Masuk ke Portal Ujian LOGIC &rarr;
                     </a>
                   </td>
                 </tr>
@@ -435,13 +435,13 @@ export async function queueSessionCredentialsBatch(
 
     // Plain-text alternative
     const bodyText = `
-JADWAL & AKUN LOGIN UJIAN CAT
+JADWAL & AKUN LOGIN UJIAN LOGIC
 ${institution.faculty_name} — ${institution.university_name}
 ===============================================================
 
 Yth. Saudara/i ${st.full_name},
 
-Anda telah terdaftar sebagai peserta Uji Kompetensi Berbasis Komputer (CAT).
+Anda telah terdaftar sebagai peserta Uji Kompetensi LOGIC.
 Berikut rincian jadwal dan akun kredensial Anda:
 
 Rincian Ujian:
@@ -593,7 +593,7 @@ export async function sendOutboxEmail(
     // Transporter SMTP (Pooled)
     const transporter = createSmtpTransporter(smtp);
 
-    const cleanFromName = (smtp.from_name || 'CAT FIA UNIRA').replace(/^"+|"+$/g, '').trim();
+    const cleanFromName = (smtp.from_name || 'LOGIC FIA UNIRA').replace(/^"+|"+$/g, '').trim();
     const senderEmail = (smtp.from_email && smtp.from_email.includes('@')) ? smtp.from_email.trim() : smtp.user.trim();
     const fromAddress = `"${cleanFromName}" <${senderEmail}>`;
 
@@ -724,7 +724,7 @@ export async function testSmtpConnection(
 
     // 2. Jika ada alamat penerima uji coba, kirim email test
     if (testRecipient && testRecipient.includes('@')) {
-      const cleanFromName = (smtp.from_name || 'CAT FIA UNIRA').replace(/^"+|"+$/g, '').trim();
+      const cleanFromName = (smtp.from_name || 'LOGIC FIA UNIRA').replace(/^"+|"+$/g, '').trim();
       const senderEmail = (smtp.from_email && smtp.from_email.includes('@')) ? smtp.from_email.trim() : smtp.user.trim();
       const fromAddress = `"${cleanFromName}" <${senderEmail}>`;
 
@@ -732,7 +732,7 @@ export async function testSmtpConnection(
         from: fromAddress,
         to: testRecipient.trim(),
         replyTo: `"${cleanFromName}" <${senderEmail}>`,
-        subject: '[TEST] Uji Koneksi Pengiriman Email CAT FIA UNIRA',
+        subject: '[TEST] Uji Koneksi Pengiriman Email LOGIC FIA UNIRA',
         text: 'Ini adalah email uji coba untuk memverifikasi bahwa server SMTP kampus telah terkonfigurasi dengan benar.',
         html: `
           <div style="font-family: sans-serif; padding: 20px; color: #24212b;">

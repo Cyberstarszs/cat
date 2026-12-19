@@ -264,6 +264,16 @@ export async function addQuestionCorrection(
     throw new AppError('VALIDATION_FAILED', 'Koreksi "also_accept" memerlukan opsi tambahan yang diakui benar.');
   }
 
+  if (newOptionId) {
+    const { rows: optCheck } = await pool.query(
+      `SELECT id FROM question_options WHERE id = $1 AND question_version_id = $2;`,
+      [newOptionId, questionVersionId]
+    );
+    if (optCheck.length === 0) {
+      throw new AppError('VALIDATION_FAILED', 'Opsi jawaban pengganti tidak valid untuk versi soal ini.');
+    }
+  }
+
   const { rows } = await pool.query(
     `INSERT INTO question_corrections (question_version_id, type, old_option_id, new_option_id, reason, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)
@@ -295,7 +305,7 @@ export function parseAndPreviewQuestionsCSV(csvBuffer: Buffer): {
   let records: any[];
   try {
     records = parse(csvBuffer, {
-      columns: true,
+      columns: (headers: string[]) => headers.map((h) => h.trim().toLowerCase()),
       delimiter: detectCsvDelimiter(csvBuffer),
       skip_empty_lines: true,
       trim: true,
@@ -314,8 +324,8 @@ export function parseAndPreviewQuestionsCSV(csvBuffer: Buffer): {
     const errors: string[] = [];
 
     const categoryName = (raw.kategori || '').trim();
-    const difficulty = parseInt(raw.tingkat || '1', 10);
-    const weight = parseFloat(raw.bobot || '1.0');
+    const difficulty = parseInt(String(raw.tingkat || '1').trim() || '1', 10);
+    const weight = parseFloat(String(raw.bobot || '1.0').trim().replace(',', '.') || '1.0');
     const stem = (raw.soal || '').trim();
     const key = (raw.kunci || '').trim().toUpperCase();
     const explanation = (raw.pembahasan || '').trim() || null;
@@ -519,7 +529,20 @@ export async function commitQuestionsImport(
     // Cache categories to avoid redundant queries
     const catCache = new Map<string, string>();
 
-    for (const q of parsedQuestions) {
+    for (let idx = 0; idx < parsedQuestions.length; idx++) {
+      const q = parsedQuestions[idx];
+      const stemText = String(q?.stem || '').trim();
+      if (!stemText) {
+        throw new AppError('VALIDATION_FAILED', `Butir soal ke-${idx + 1} memiliki teks soal kosong.`);
+      }
+      if (!Array.isArray(q.options) || q.options.length < 2) {
+        throw new AppError('VALIDATION_FAILED', `Butir soal ke-${idx + 1} minimal harus memiliki 2 opsi jawaban.`);
+      }
+      const correctCount = q.options.filter((o: any) => Boolean(o.is_correct)).length;
+      if (correctCount !== 1) {
+        throw new AppError('VALIDATION_FAILED', `Butir soal ke-${idx + 1} harus memiliki tepat 1 kunci jawaban benar.`);
+      }
+
       const cleanCatName = (q.categoryName || 'Umum').trim();
       let catId = catCache.get(cleanCatName.toLowerCase());
       if (!catId) {

@@ -388,7 +388,7 @@ export const AdminUsersPage: React.FC = () => {
           setNewAdminEmail('');
         }}
         title="Tambah Admin Baru"
-        description="Buat akun administrator baru untuk sistem CAT."
+        description="Buat akun administrator baru untuk sistem LOGIC."
         maxWidth="md"
         footer={
           <div className="flex items-center justify-end gap-2 w-full">

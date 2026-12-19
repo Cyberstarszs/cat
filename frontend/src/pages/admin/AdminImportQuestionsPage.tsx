@@ -110,14 +110,22 @@ export const QuestionImportView: React.FC<QuestionImportViewProps> = ({
       return;
     }
 
+    const trimmedYear = importYear.trim();
+    if (!trimmedYear) {
+      showToast('Tahun / Batch soal wajib diisi sebelum menyimpan.', 'warning');
+      return;
+    }
+
     setCommitting(true);
     try {
-      const res = await questionService.commitImportQuestions(previewData.valid_payload, importYear);
+      const res = await questionService.commitImportQuestions(previewData.valid_payload, trimmedYear);
       const totalImported = res.total_imported || res.imported_count || previewData.valid_payload.length;
       setCommittedCount(totalImported);
-      showToast(`Berhasil menyimpan ${totalImported} butir soal ke bank soal aktif tahun ${importYear}.`, 'success');
+      showToast(`Berhasil menyimpan ${totalImported} butir soal ke bank soal aktif tahun ${trimmedYear}.`, 'success');
       setPreviewData(null);
       setFile(null);
+      const inputEl = document.getElementById('question-file-upload') as HTMLInputElement | null;
+      if (inputEl) inputEl.value = '';
     } catch (err: any) {
       showToast(err.message || 'Gagal menyimpan butir soal ke database.', 'error');
     } finally {

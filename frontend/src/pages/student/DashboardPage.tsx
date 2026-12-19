@@ -120,7 +120,7 @@ export const DashboardPage: React.FC = () => {
             </span>
             <span>
               <small>PERGURUAN TINGGI</small>
-              <b>{user?.role === 'umum' ? 'CAT Mandiri' : 'Universitas Madura'}</b>
+              <b>{user?.role === 'umum' ? 'LOGIC Mandiri' : 'Universitas Madura'}</b>
             </span>
           </div>
 
@@ -135,7 +135,7 @@ export const DashboardPage: React.FC = () => {
 
         <div className="participant-status">
           <small>NOMOR REGISTRASI</small>
-          <strong>{profile?.identifier ? `CAT-2026-${profile.identifier}` : 'CAT-2026-001'}</strong>
+          <strong>{profile?.identifier ? `LOGIC-2026-${profile.identifier}` : 'LOGIC-2026-001'}</strong>
           <small>JALUR KEPESERTAAN</small>
           <b>{user?.role === 'umum' ? 'Peserta Umum' : 'Mahasiswa FIA'}</b>
           <small>STATUS KEIKUTSERTAAN</small>

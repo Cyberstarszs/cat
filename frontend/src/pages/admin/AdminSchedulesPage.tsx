@@ -269,6 +269,10 @@ export const AdminSchedulesPage: React.FC = () => {
       showToast('Waktu selesai harus lebih lambat dari waktu mulai.', 'warning');
       return;
     }
+    if (duration < 5) {
+      showToast('Rentang waktu sesi minimal harus 5 menit.', 'warning');
+      return;
+    }
     setSavingSession(true);
     try {
       await sessionService.createSession({
@@ -306,6 +310,10 @@ export const AdminSchedulesPage: React.FC = () => {
     const duration = calculateMinutesDuration(editStartsAt, editEndsAt);
     if (duration <= 0) {
       showToast('Waktu selesai harus lebih lambat dari waktu mulai.', 'warning');
+      return;
+    }
+    if (duration < 5) {
+      showToast('Rentang waktu sesi minimal harus 5 menit.', 'warning');
       return;
     }
     setSavingEditSession(true);
@@ -356,7 +364,7 @@ export const AdminSchedulesPage: React.FC = () => {
     if (!candidateData) return;
     const remainingSlots = candidateData.session.remaining_slots;
     if (remainingSlots <= 0) {
-      showToast('Kapasitas sesi sudah penuh (maksimal 27).', 'warning');
+      showToast(`Kapasitas sesi sudah penuh (maksimal ${candidateData?.session?.capacity ?? 27}).`, 'warning');
       return;
     }
     const available = candidateData.candidates.filter((c) => c.status === 'available');
@@ -390,10 +398,14 @@ export const AdminSchedulesPage: React.FC = () => {
   };
 
   const handleSplitManualNIMs = () => {
-    const list = identifiersText
-      .split(/[\n,;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const list = Array.from(
+      new Set(
+        identifiersText
+          .split(/[\n,;]/)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
     const remainingSlots = candidateData?.session?.remaining_slots ?? (activeSessionForEnroll?.capacity || 27);
     const firstPart = list.slice(0, remainingSlots);
     const excessPart = list.slice(remainingSlots);
@@ -410,12 +422,16 @@ export const AdminSchedulesPage: React.FC = () => {
 
   const getActiveIdentifiers = (): string[] => {
     if (enrollMode === 'candidate_list') {
-      return selectedIdentifiers;
+      return Array.from(new Set(selectedIdentifiers.map((s) => s.trim().toUpperCase()).filter(Boolean)));
     }
-    return identifiersText
-      .split(/[\n,;]/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    return Array.from(
+      new Set(
+        identifiersText
+          .split(/[\n,;]/)
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
   };
 
   const handlePreviewEnrollment = async () => {
@@ -677,15 +693,53 @@ export const AdminSchedulesPage: React.FC = () => {
     }
   };
 
-  const filteredSessions = sessions.filter((s) => {
-    const matchesSearch =
-      s.code.toLowerCase().includes(search.toLowerCase()) ||
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      (s.exam_title && s.exam_title.toLowerCase().includes(search.toLowerCase()));
-    if (!matchesSearch) return false;
-    if (statusFilter === 'all') return true;
-    return s.status === statusFilter;
-  });
+  const filteredSessions = useMemo(() => {
+    const list = sessions.filter((s) => {
+      const matchesSearch =
+        s.code.toLowerCase().includes(search.toLowerCase()) ||
+        s.name.toLowerCase().includes(search.toLowerCase()) ||
+        (s.exam_title && s.exam_title.toLowerCase().includes(search.toLowerCase()));
+      if (!matchesSearch) return false;
+      if (statusFilter === 'all') return true;
+      return s.status === statusFilter;
+    });
+
+    return list.sort((a, b) => {
+      // 1. Bobot Status:
+      // - active (sedang berlangsung): Prioritas tertinggi (1)
+      // - scheduled (terjadwal): Prioritas (2)
+      // - draft: Prioritas (3)
+      // - completed (selesai): Prioritas (4)
+      // - cancelled (dibatalkan): Prioritas (5)
+      const statusWeight: Record<string, number> = {
+        active: 1,
+        scheduled: 2,
+        draft: 3,
+        completed: 4,
+        cancelled: 5,
+      };
+
+      const weightA = statusWeight[a.status] || 99;
+      const weightB = statusWeight[b.status] || 99;
+
+      if (weightA !== weightB) {
+        return weightA - weightB;
+      }
+
+      // 2. Dalam kelompok status yang sama:
+      // Sesi yang paling baru dibuat (created_at DESC) ditaruh paling atas
+      const createdA = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const createdB = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (createdA !== createdB) {
+        return createdB - createdA;
+      }
+
+      // 3. Fallback: urutkan berdasarkan waktu mulai (starts_at DESC)
+      const startA = a.starts_at ? new Date(a.starts_at).getTime() : 0;
+      const startB = b.starts_at ? new Date(b.starts_at).getTime() : 0;
+      return startB - startA;
+    });
+  }, [sessions, search, statusFilter]);
 
   const filteredCandidates: CandidateStudent[] = (candidateData?.candidates || []).filter((cand: CandidateStudent) => {
     if (candidateFilter === 'available' && cand.status !== 'available') return false;
@@ -1086,7 +1140,7 @@ export const AdminSchedulesPage: React.FC = () => {
           <div className="p-8">
             <EmptyState
               title="Belum Ada Sesi Ujian"
-              description="Buka sesi baru untuk mulai mengizinkan mahasiswa terdaftar mengakses CAT."
+              description="Buka sesi baru untuk mulai mengizinkan mahasiswa terdaftar mengakses LOGIC."
               icon={<Calendar className="w-8 h-8 text-[#583682]" />}
               action={{ label: 'Buka Sesi Baru', onClick: openCreateModal }}
             />
@@ -1129,7 +1183,7 @@ export const AdminSchedulesPage: React.FC = () => {
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#583682] bg-[#f6f2fa] px-1.5 py-0.5 rounded border border-[#cfc2df]">
                           <Calendar className="w-3 h-3 text-[#583682]" /> Th. {sess.exam_year || exams.find(e => e.id === sess.exam_id)?.year || '2026'}
                         </span>
-                        {exams.find(e => e.id === sess.exam_id)?.total_rules_count && (
+                        {Number(exams.find(e => e.id === sess.exam_id)?.total_rules_count || 0) > 0 && (
                           <span className="text-[10px] text-[#287a58] font-semibold">
                             • {exams.find(e => e.id === sess.exam_id)?.total_rules_count} Soal
                           </span>
@@ -1413,7 +1467,7 @@ export const AdminSchedulesPage: React.FC = () => {
                 >
                   {exams.map((ex) => (
                     <option key={ex.id} value={ex.id}>
-                      {ex.title} ({ex.code}) — {ex.duration_minutes || 90} Menit · Th. {ex.year || '2026'}
+                      {ex.title} ({ex.code}) — {ex.duration_minutes || 90} Menit · Th. {ex.year || '2026'}{ex.status !== 'active' ? ` [${ex.status.toUpperCase()}]` : ''}
                     </option>
                   ))}
                 </select>
@@ -1422,14 +1476,26 @@ export const AdminSchedulesPage: React.FC = () => {
                 </div>
               </div>
               {selectedExam && (
-                <p className="text-[11px] text-[#706a7c] mt-1.5 flex items-center gap-1.5 font-medium">
-                  <Clock className="w-3.5 h-3.5 text-[#583682]" />
-                  <span>{selectedExam.duration_minutes || 90} Menit</span>
-                  <span>•</span>
-                  <span>{Number(selectedExam.total_rules_count) || selectedExam.question_count || 100} Soal</span>
-                  <span>•</span>
-                  <span className="text-[#287a58] font-semibold">Tahun {selectedExam.year || '2026'}</span>
-                </p>
+                <div className="space-y-1.5 mt-1.5">
+                  <p className="text-[11px] text-[#706a7c] flex items-center gap-1.5 font-medium">
+                    <Clock className="w-3.5 h-3.5 text-[#583682]" />
+                    <span>{selectedExam.duration_minutes || 90} Menit</span>
+                    <span>•</span>
+                    <span>
+                      {Number(selectedExam.total_rules_count || 0) > 0
+                        ? `${selectedExam.total_rules_count} Soal`
+                        : 'Komposisi soal belum diatur'}
+                    </span>
+                    <span>•</span>
+                    <span className="text-[#287a58] font-semibold">Tahun {selectedExam.year || '2026'}</span>
+                  </p>
+                  {Number(selectedExam.total_rules_count || 0) === 0 && (
+                    <div className="p-2 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-800 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>Paket ujian ini belum memiliki komposisi subtes soal. Pastikan atur komposisi terlebih dahulu sebelum ujian dimulai.</span>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -1770,7 +1836,7 @@ export const AdminSchedulesPage: React.FC = () => {
                               <td className="p-2.5">
                                 <div className="font-semibold text-xs text-[#24212b]">{cand.full_name}</div>
                                 <div className="text-[11px] text-[#706a7c] flex items-center gap-1.5">
-                                  <span>{cand.institution || 'FIA UB'}</span>
+                                  <span>{cand.institution || 'FIA UNIRA'}</span>
                                   {cand.email && (
                                     <>
                                       <span className="text-[#d8cde6]">•</span>
@@ -2073,7 +2139,17 @@ export const AdminSchedulesPage: React.FC = () => {
                           </div>
                         </td>
                         <td className="p-3">
-                          <Badge variant={st.attempt_status === 'submitted' ? 'success' : 'neutral'}>
+                          <Badge
+                            variant={
+                              st.attempt_status === 'submitted' ||
+                              st.attempt_status === 'auto_submitted' ||
+                              st.attempt_status === 'graded'
+                                ? 'success'
+                                : st.attempt_status === 'in_progress'
+                                ? 'warning'
+                                : 'neutral'
+                            }
+                          >
                             {st.attempt_status || 'Belum Mengambil'}
                           </Badge>
                         </td>

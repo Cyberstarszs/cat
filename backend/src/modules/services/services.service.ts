@@ -871,6 +871,11 @@ export async function checkUserServiceAccess(
     return Boolean(rows[0].is_allowed);
   }
 
+  // Khusus NVivo: default TIDAK diizinkan untuk semua peserta kecuali ada izin eksplisit di atas
+  if (serviceKey === 'nvivo') {
+    return false;
+  }
+
   // Jika akun peserta umum, default belum diizinkan (membutuhkan persetujuan admin)
   if (role === 'umum') {
     return false;
@@ -914,10 +919,7 @@ export async function listServiceUsersAccess(serviceKey?: 'spss' | 'nvivo', sear
       ) AS can_access_spss,
       COALESCE(
         (SELECT sap.is_allowed FROM service_access_permissions sap WHERE sap.user_id = u.id AND sap.service_key = 'nvivo'),
-        CASE 
-          WHEN u.role = 'umum' OR LOWER(COALESCE(sp.institution, '')) = 'umum' OR UPPER(COALESCE(sp.identifier, '')) LIKE 'UMUM%' THEN false 
-          ELSE true 
-        END
+        false
       ) AS can_access_nvivo,
       (SELECT granted_at FROM service_access_permissions sap WHERE sap.user_id = u.id AND sap.service_key = $1) AS granted_at
     FROM users u

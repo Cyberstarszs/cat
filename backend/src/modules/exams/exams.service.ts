@@ -66,7 +66,7 @@ export async function validateQuestionPoolSufficiency(
   }
 
   const rulesQuery = `
-    SELECT r.id, r.category_id, r.difficulty, r.question_count, c.name AS category_name
+    SELECT r.id, r.category_id, r.difficulty, r.question_count, r.selected_question_ids, c.name AS category_name
     FROM exam_question_rules r
     JOIN question_categories c ON c.id = r.category_id
     WHERE r.exam_id = $1;
@@ -74,25 +74,72 @@ export async function validateQuestionPoolSufficiency(
   const { rows: rules } = await pool.query(rulesQuery, [examId]);
 
   for (const rule of rules) {
-    const diffCondition = rule.difficulty ? `AND qv.difficulty = ${rule.difficulty}` : '';
     const poolParams: any[] = [rule.category_id];
-    let yearCondition = '';
-    if (effectiveYear) {
-      yearCondition = `AND q.year = $2`;
-      poolParams.push(effectiveYear);
+    let extraConditions = '';
+    if (rule.difficulty !== null && rule.difficulty !== undefined) {
+      poolParams.push(rule.difficulty);
+      extraConditions += ` AND qv.difficulty = $${poolParams.length}`;
     }
-    const poolCheck = `
-      SELECT COUNT(DISTINCT q.id) AS available
-      FROM questions q
-      JOIN question_versions qv ON qv.id = q.current_version_id
-      WHERE q.category_id = $1 
-        AND q.status = 'active'
-        AND q.deleted_at IS NULL
-        ${diffCondition}
-        ${yearCondition};
-    `;
-    const { rows: poolRows } = await pool.query(poolCheck, poolParams);
-    let available = parseInt(poolRows[0].available, 10);
+    if (effectiveYear) {
+      poolParams.push(effectiveYear);
+      extraConditions += ` AND q.year = $${poolParams.length}`;
+    }
+
+    let available = 0;
+
+    if (rule.selected_question_ids && Array.isArray(rule.selected_question_ids) && rule.selected_question_ids.length > 0) {
+      // Hitung soal manual yang masih aktif & valid, plus sisa stok acak jika manual kurang dari question_count
+      const selectedParams: any[] = [rule.selected_question_ids, rule.category_id];
+      let selectedYearCond = '';
+      if (effectiveYear) {
+        selectedParams.push(effectiveYear);
+        selectedYearCond = ` AND q.year = $${selectedParams.length}`;
+      }
+      const { rows: validSelectedRows } = await pool.query(
+        `SELECT q.id
+         FROM questions q
+         JOIN question_versions qv ON qv.id = q.current_version_id
+         WHERE q.id = ANY($1::uuid[])
+           AND q.category_id = $2
+           AND q.status = 'active'
+           AND q.deleted_at IS NULL
+           ${selectedYearCond};`,
+        selectedParams
+      );
+      const validSelectedIds = validSelectedRows.map((r: any) => r.id);
+      if (validSelectedIds.length >= rule.question_count) {
+        available = validSelectedIds.length;
+      } else {
+        const remParams = [...poolParams, validSelectedIds];
+        const excludeSelected = validSelectedIds.length > 0
+          ? ` AND q.id <> ALL($${remParams.length}::uuid[])`
+          : '';
+        const { rows: remRows } = await pool.query(
+          `SELECT COUNT(DISTINCT q.id) AS remaining
+           FROM questions q
+           JOIN question_versions qv ON qv.id = q.current_version_id
+           WHERE q.category_id = $1
+             AND q.status = 'active'
+             AND q.deleted_at IS NULL
+             ${extraConditions}
+             ${excludeSelected};`,
+          validSelectedIds.length > 0 ? remParams : poolParams
+        );
+        available = validSelectedIds.length + parseInt(remRows[0].remaining, 10);
+      }
+    } else {
+      const poolCheck = `
+        SELECT COUNT(DISTINCT q.id) AS available
+        FROM questions q
+        JOIN question_versions qv ON qv.id = q.current_version_id
+        WHERE q.category_id = $1 
+          AND q.status = 'active'
+          AND q.deleted_at IS NULL
+          ${extraConditions};
+      `;
+      const { rows: poolRows } = await pool.query(poolCheck, poolParams);
+      available = parseInt(poolRows[0].available, 10);
+    }
 
     // Validasi ketersediaan stok bank soal sesuai tahun ujian (tanpa fallback lintas tahun)
     if (available < rule.question_count) {
@@ -158,15 +205,22 @@ export async function updateExam(
   actorId: string,
   ipAddress?: string
 ) {
-  // Cek apakah konfigurasi terkunci jika mengubah parameter inti
-  if (
-    data.duration_minutes !== undefined ||
-    data.question_count !== undefined ||
-    data.passing_score !== undefined ||
-    data.shuffle_questions !== undefined ||
-    data.shuffle_options !== undefined ||
-    data.max_attempts_per_student !== undefined
-  ) {
+  const { rows: existingRows } = await pool.query('SELECT * FROM exams WHERE id = $1;', [examId]);
+  if (existingRows.length === 0) {
+    throw new AppError('NOT_FOUND');
+  }
+  const current = existingRows[0];
+
+  // Cek apakah konfigurasi terkunci hanya jika benar-benar mengubah parameter inti
+  const coreChanged =
+    (data.duration_minutes !== undefined && Number(data.duration_minutes) !== Number(current.duration_minutes)) ||
+    (data.question_count !== undefined && Number(data.question_count) !== Number(current.question_count)) ||
+    (data.passing_score !== undefined && Number(data.passing_score) !== Number(current.passing_score)) ||
+    (data.shuffle_questions !== undefined && Boolean(data.shuffle_questions) !== Boolean(current.shuffle_questions)) ||
+    (data.shuffle_options !== undefined && Boolean(data.shuffle_options) !== Boolean(current.shuffle_options)) ||
+    (data.max_attempts_per_student !== undefined && Number(data.max_attempts_per_student) !== Number(current.max_attempts_per_student));
+
+  if (coreChanged) {
     await assertExamNotLocked(examId);
   }
 
@@ -324,37 +378,82 @@ export async function addExamRule(
   await assertExamNotLocked(examId);
 
   const selectedIds = rule.selected_question_ids && rule.selected_question_ids.length > 0
-    ? rule.selected_question_ids
+    ? Array.from(new Set(rule.selected_question_ids))
     : null;
+  const targetDifficulty = rule.difficulty || null;
 
-  const { rows } = await pool.query(
-    `INSERT INTO exam_question_rules (exam_id, category_id, difficulty, question_count, selected_question_ids)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (exam_id, category_id, difficulty)
-     DO UPDATE SET question_count = $4, selected_question_ids = $5
-     RETURNING *;`,
-    [examId, rule.category_id, rule.difficulty || null, rule.question_count, selectedIds]
-  );
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN;');
 
-  // Sinkronisasi otomatis total question_count pada master ujian sesuai total aturan komposisi
-  await pool.query(
-    `UPDATE exams SET question_count = (
-       SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
-     ) WHERE id = $1;`,
-    [examId]
-  );
+    const { rows: examCheck } = await client.query('SELECT id FROM exams WHERE id = $1 FOR UPDATE;', [examId]);
+    if (examCheck.length === 0) throw new AppError('NOT_FOUND');
 
-  await logAudit({
-    actorId,
-    actorRole: 'admin',
-    action: 'exams.add_rule',
-    entityType: 'exam_question_rules',
-    entityId: rows[0].id,
-    afterData: rows[0],
-    ipAddress,
-  });
+    // Cari aturan eksisting menggunakan IS NOT DISTINCT FROM agar difficulty = NULL tidak menghasilkan baris duplikat
+    const { rows: existingRules } = await client.query(
+      `SELECT id
+       FROM exam_question_rules
+       WHERE exam_id = $1 AND category_id = $2 AND difficulty IS NOT DISTINCT FROM $3
+       ORDER BY id ASC;`,
+      [examId, rule.category_id, targetDifficulty]
+    );
 
-  return rows[0];
+    let savedRule;
+    if (existingRules.length > 0) {
+      const keepId = existingRules[0].id;
+      const { rows } = await client.query(
+        `UPDATE exam_question_rules
+         SET question_count = $1, selected_question_ids = $2
+         WHERE id = $3
+         RETURNING *;`,
+        [rule.question_count, selectedIds, keepId]
+      );
+      savedRule = rows[0];
+
+      // Bersihkan baris duplikat historis jika sebelumnya pernah terbuat akibat NULL conflict
+      if (existingRules.length > 1) {
+        const dupIds = existingRules.slice(1).map((r: any) => r.id);
+        await client.query(`DELETE FROM exam_question_rules WHERE id = ANY($1::uuid[]);`, [dupIds]);
+      }
+    } else {
+      const { rows } = await client.query(
+        `INSERT INTO exam_question_rules (exam_id, category_id, difficulty, question_count, selected_question_ids)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING *;`,
+        [examId, rule.category_id, targetDifficulty, rule.question_count, selectedIds]
+      );
+      savedRule = rows[0];
+    }
+
+    // Sinkronisasi otomatis total question_count pada master ujian sesuai total aturan komposisi
+    await client.query(
+      `UPDATE exams SET question_count = GREATEST(1, (
+         SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
+       )), updated_at = now() WHERE id = $1;`,
+      [examId]
+    );
+
+    await logAudit(
+      {
+        actorId,
+        actorRole: 'admin',
+        action: 'exams.add_rule',
+        entityType: 'exam_question_rules',
+        entityId: savedRule.id,
+        afterData: savedRule,
+        ipAddress,
+      },
+      client
+    );
+
+    await client.query('COMMIT;');
+    return savedRule;
+  } catch (err) {
+    await client.query('ROLLBACK;');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function deleteExamRule(
@@ -365,32 +464,48 @@ export async function deleteExamRule(
 ) {
   await assertExamNotLocked(examId);
 
-  const { rows } = await pool.query(
-    `DELETE FROM exam_question_rules WHERE id = $1 AND exam_id = $2 RETURNING *;`,
-    [ruleId, examId]
-  );
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN;');
 
-  if (rows.length === 0) throw new AppError('NOT_FOUND');
+    await client.query('SELECT id FROM exams WHERE id = $1 FOR UPDATE;', [examId]);
 
-  // Sinkronisasi otomatis total question_count pada master ujian setelah penghapusan aturan
-  await pool.query(
-    `UPDATE exams SET question_count = (
-       SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
-     ) WHERE id = $1;`,
-    [examId]
-  );
+    const { rows } = await client.query(
+      `DELETE FROM exam_question_rules WHERE id = $1 AND exam_id = $2 RETURNING *;`,
+      [ruleId, examId]
+    );
 
-  await logAudit({
-    actorId,
-    actorRole: 'admin',
-    action: 'exams.delete_rule',
-    entityType: 'exam_question_rules',
-    entityId: ruleId,
-    beforeData: rows[0],
-    ipAddress,
-  });
+    if (rows.length === 0) throw new AppError('NOT_FOUND');
 
-  return rows[0];
+    // Sinkronisasi otomatis total question_count pada master ujian setelah penghapusan aturan (jaga minimal 1 agar tidak melanggar chk exams.question_count > 0)
+    await client.query(
+      `UPDATE exams SET question_count = GREATEST(1, (
+         SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
+       )), updated_at = now() WHERE id = $1;`,
+      [examId]
+    );
+
+    await logAudit(
+      {
+        actorId,
+        actorRole: 'admin',
+        action: 'exams.delete_rule',
+        entityType: 'exam_question_rules',
+        entityId: ruleId,
+        beforeData: rows[0],
+        ipAddress,
+      },
+      client
+    );
+
+    await client.query('COMMIT;');
+    return rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK;');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function updateExamRule(
@@ -405,56 +520,73 @@ export async function updateExamRule(
   const count = typeof payload === 'number' ? payload : payload.question_count;
   const hasSelectedField = typeof payload === 'object' && 'selected_question_ids' in payload;
   const selectedIds = hasSelectedField
-    ? (payload.selected_question_ids && payload.selected_question_ids.length > 0 ? payload.selected_question_ids : null)
+    ? (payload.selected_question_ids && payload.selected_question_ids.length > 0
+        ? Array.from(new Set(payload.selected_question_ids))
+        : null)
     : undefined;
 
-  let query: string;
-  let params: any[];
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN;');
 
-  if (hasSelectedField) {
-    query = `UPDATE exam_question_rules
-             SET question_count = $1, selected_question_ids = $2
-             WHERE id = $3 AND exam_id = $4
-             RETURNING *;`;
-    params = [count, selectedIds, ruleId, examId];
-  } else {
-    // Jika selected_question_ids tidak dikirim secara eksplisit, periksa apakah rule memiliki
-    // array manual dengan panjang berbeda dari count baru. Jika berbeda, reset ke NULL agar tidak inkonsisten.
-    query = `UPDATE exam_question_rules
-             SET question_count = $1,
-                 selected_question_ids = CASE 
-                   WHEN selected_question_ids IS NOT NULL AND cardinality(selected_question_ids) <> $1 
-                   THEN NULL 
-                   ELSE selected_question_ids 
-                 END
-             WHERE id = $2 AND exam_id = $3
-             RETURNING *;`;
-    params = [count, ruleId, examId];
+    await client.query('SELECT id FROM exams WHERE id = $1 FOR UPDATE;', [examId]);
+
+    let query: string;
+    let params: any[];
+
+    if (hasSelectedField) {
+      query = `UPDATE exam_question_rules
+               SET question_count = $1, selected_question_ids = $2
+               WHERE id = $3 AND exam_id = $4
+               RETURNING *;`;
+      params = [count, selectedIds, ruleId, examId];
+    } else {
+      // Jika selected_question_ids tidak dikirim secara eksplisit, periksa apakah rule memiliki
+      // array manual dengan panjang berbeda dari count baru. Jika berbeda, reset ke NULL agar tidak inkonsisten.
+      query = `UPDATE exam_question_rules
+               SET question_count = $1,
+                   selected_question_ids = CASE 
+                     WHEN selected_question_ids IS NOT NULL AND cardinality(selected_question_ids) <> $1 
+                     THEN NULL 
+                     ELSE selected_question_ids 
+                   END
+               WHERE id = $2 AND exam_id = $3
+               RETURNING *;`;
+      params = [count, ruleId, examId];
+    }
+
+    const { rows } = await client.query(query, params);
+    if (rows.length === 0) throw new AppError('NOT_FOUND');
+
+    // Sinkronisasi otomatis total question_count pada master ujian
+    await client.query(
+      `UPDATE exams SET question_count = GREATEST(1, (
+         SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
+       )), updated_at = now() WHERE id = $1;`,
+      [examId]
+    );
+
+    await logAudit(
+      {
+        actorId,
+        actorRole: 'admin',
+        action: 'exams.update_rule',
+        entityType: 'exam_question_rules',
+        entityId: ruleId,
+        afterData: rows[0],
+        ipAddress,
+      },
+      client
+    );
+
+    await client.query('COMMIT;');
+    return rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK;');
+    throw err;
+  } finally {
+    client.release();
   }
-
-  const { rows } = await pool.query(query, params);
-
-  if (rows.length === 0) throw new AppError('NOT_FOUND');
-
-  // Sinkronisasi otomatis total question_count pada master ujian setelah penghapusan aturan
-  await pool.query(
-    `UPDATE exams SET question_count = (
-       SELECT COALESCE(SUM(question_count), 0) FROM exam_question_rules WHERE exam_id = $1
-     ) WHERE id = $1;`,
-    [examId]
-  );
-
-  await logAudit({
-    actorId,
-    actorRole: 'admin',
-    action: 'exams.update_rule',
-    entityType: 'exam_question_rules',
-    entityId: ruleId,
-    afterData: rows[0],
-    ipAddress,
-  });
-
-  return rows[0];
 }
 
 export async function deleteExam(examId: string, actorId: string, ipAddress?: string) {

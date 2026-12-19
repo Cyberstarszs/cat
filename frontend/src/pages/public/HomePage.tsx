@@ -183,7 +183,7 @@ export const HomePage: React.FC = () => {
                     </span>
                   </div>
                   <h3>{sess.name}</h3>
-                  <p>{sess.exam_title || 'Uji Kompetensi CAT'}</p>
+                  <p>{sess.exam_title || 'Uji Kompetensi LOGIC'}</p>
 
                   <div className="course-exam-card__facts">
                     <span>
@@ -404,7 +404,7 @@ export const HomePage: React.FC = () => {
               <b>FIA UNIRA</b> Pendidikan Tata Kelola Publik & Bisnis
             </span>
             <span>
-              <b>LAB CAT</b> Uji Kompetensi Terstandar Panglegur
+              <b>LAB LOGIC</b> Uji Kompetensi Terstandar Panglegur
             </span>
           </div>
         </div>

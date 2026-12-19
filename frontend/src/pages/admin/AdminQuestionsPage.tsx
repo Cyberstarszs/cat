@@ -327,7 +327,7 @@ export const AdminQuestionsPage: React.FC = () => {
     setError(null);
     try {
       const [qData, cData, yData] = await Promise.all([
-        questionService.getQuestions({ limit: 1000 } as any),
+        questionService.getQuestions({ limit: 5000 }),
         examService.getCategories(),
         questionService.getQuestionYears().catch(() => []),
       ]);
@@ -386,6 +386,8 @@ export const AdminQuestionsPage: React.FC = () => {
     setQCode(`Q-${Date.now().toString().slice(-4)}`);
     setQStem('');
     setQWeight(1);
+    setQDifficulty(1);
+    setQExplanation('');
     setQYear(yearPreset ? String(yearPreset).trim() : selectedYear ? String(selectedYear).trim() : String(new Date().getFullYear()));
     setOptions([
       { label: 'A', text: '', is_correct: true },
@@ -451,7 +453,6 @@ export const AdminQuestionsPage: React.FC = () => {
           is_correct: o.is_correct,
         } as any)),
       });
-      alert.toast('Butir soal berhasil ditambahkan ke bank soal!', 'success');
       alert.toast('Butir soal berhasil ditambahkan ke bank soal!', 'success');
       setCreateModalOpen(false);
       fetchQuestionsAndCategories();

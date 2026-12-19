@@ -123,8 +123,8 @@ export const ExplorePage: React.FC = () => {
           </h1>
           <p className="text-xs text-[#595562] mt-1 max-w-xl">
             {isAuthenticated
-              ? 'Daftar sesi ujian CAT aktif dan terjadwal di Fakultas Ilmu Administrasi Universitas Madura.'
-              : 'Seluruh sesi ujian Computer Assisted Test (CAT) resmi yang diselenggarakan oleh fakultas.'}
+              ? 'Daftar sesi ujian LOGIC aktif dan terjadwal di Fakultas Ilmu Administrasi Universitas Madura.'
+              : 'Seluruh sesi ujian asesmen kompetensi LOGIC resmi yang diselenggarakan oleh fakultas.'}
           </p>
         </div>
 
@@ -448,7 +448,7 @@ export const ExplorePage: React.FC = () => {
       <Modal
         isOpen={showRules}
         onClose={() => setShowRules(false)}
-        title="Tata Tertib Ujian CAT"
+        title="Tata Tertib Ujian LOGIC"
         description="Ketentuan resmi asesmen digital Fakultas Ilmu Administrasi."
         maxWidth="md"
       >

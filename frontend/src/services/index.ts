@@ -203,7 +203,7 @@ export const examService = {
 
 // ==================== QUESTIONS SERVICE ====================
 export const questionService = {
-  async getQuestions(params?: { category_id?: string; search?: string; year?: number | string; status?: string; difficulty?: string | number }): Promise<Question[]> {
+  async getQuestions(params?: { category_id?: string; search?: string; year?: number | string; status?: string; difficulty?: string | number; limit?: number; offset?: number }): Promise<Question[]> {
     const res = await apiClient.get<{ data: Question[] }>('/questions', { params });
     return res.data.data;
   },
@@ -468,7 +468,7 @@ export const sessionService = {
   },
 };
 
-// ==================== ATTEMPTS & CAT EXAM SERVICE ====================
+// ==================== ATTEMPTS & LOGIC EXAM SERVICE ====================
 export const attemptService = {
   async startAttempt(sessionId: string, accessCode?: string): Promise<StartAttemptResponse> {
     const res = await apiClient.post<StartAttemptResponse>(`/sessions/${sessionId}/start-attempt`, {

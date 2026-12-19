@@ -22,12 +22,19 @@ export async function createSession(data: CreateSessionInput, actorId: string, i
   const startsAt = new Date(data.starts_at);
   const endsAt = new Date(data.ends_at);
 
+  if (isNaN(startsAt.getTime()) || isNaN(endsAt.getTime())) {
+    throw new AppError('VALIDATION_FAILED', 'Format waktu mulai atau waktu selesai tidak valid.');
+  }
+
   if (endsAt.getTime() <= startsAt.getTime()) {
     throw new AppError('VALIDATION_FAILED', 'Waktu selesai harus lebih besar dari waktu mulai sesi.');
   }
 
   // Cek apakah exam ada
-  const { rows: exams } = await pool.query('SELECT id, duration_minutes FROM exams WHERE id = $1;', [data.exam_id]);
+  const { rows: exams } = await pool.query(
+    'SELECT id, duration_minutes, question_count FROM exams WHERE id = $1;',
+    [data.exam_id]
+  );
   if (exams.length === 0) throw new AppError('NOT_FOUND');
 
   const exam = exams[0];
@@ -42,6 +49,25 @@ export async function createSession(data: CreateSessionInput, actorId: string, i
   const dup = await pool.query('SELECT id FROM exam_sessions WHERE code = $1;', [cleanCode]);
   if (dup.rows.length > 0) {
     throw new AppError('VALIDATION_FAILED', `Kode sesi "${cleanCode}" sudah digunakan.`);
+  }
+
+  // Jika paket ujian sudah memiliki aturan komposisi, validasi kecukupan stok bank soal sebelum sesi dipublikasikan
+  const { rows: ruleStats } = await pool.query(
+    `SELECT COUNT(*) AS rule_count, COALESCE(SUM(question_count), 0) AS total_rules
+     FROM exam_question_rules
+     WHERE exam_id = $1;`,
+    [data.exam_id]
+  );
+  const ruleCount = parseInt(ruleStats[0].rule_count, 10);
+  const totalRules = parseInt(ruleStats[0].total_rules, 10);
+  if (ruleCount > 0) {
+    if (totalRules !== exam.question_count) {
+      throw new AppError(
+        'VALIDATION_FAILED',
+        `Total jumlah soal pada aturan komposisi (${totalRules}) tidak sesuai dengan jumlah soal ujian (${exam.question_count}).`
+      );
+    }
+    await validateQuestionPoolSufficiency(data.exam_id, data.question_year);
   }
 
   let accessCodeHash: string | null = null;
@@ -281,9 +307,9 @@ export async function enrollStudents(
       throw new AppError('INVALID_TRANSITION', 'Tidak dapat mendaftarkan peserta ke sesi yang dibatalkan.');
     }
 
-    // Get current enrollment count
+    // Get current enrollment count (hanya hitung pendaftaran aktif, tidak termasuk yang dibatalkan)
     const { rows: countRows } = await client.query(
-      `SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1;`,
+      `SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1 AND status <> 'cancelled';`,
       [sessionId]
     );
     let currentEnrolled = parseInt(countRows[0].total, 10);
@@ -303,7 +329,7 @@ export async function enrollStudents(
         sp.identifier, sp.full_name, u.id AS user_id, u.status AS user_status,
         EXISTS(
           SELECT 1 FROM session_enrollments se 
-          WHERE se.session_id = $1 AND se.student_id = u.id
+          WHERE se.session_id = $1 AND se.student_id = u.id AND se.status <> 'cancelled'
         ) AS is_enrolled_here,
         (
           SELECT es3.name FROM session_enrollments se3
@@ -311,6 +337,7 @@ export async function enrollStudents(
           WHERE se3.student_id = u.id 
             AND es3.id <> $1 
             AND es3.status <> 'cancelled'
+            AND se3.status <> 'cancelled'
             AND (es3.starts_at < $4 AND es3.ends_at > $3)
           LIMIT 1
         ) AS overlap_session_name,
@@ -398,7 +425,10 @@ export async function enrollStudents(
     if (studentIdsToEnroll.length > 0) {
       await client.query(
         `INSERT INTO session_enrollments (session_id, student_id, registered_by)
-         SELECT $1, unnest($2::uuid[]), $3;`,
+         SELECT $1, unnest($2::uuid[]), $3
+         ON CONFLICT (session_id, student_id) DO UPDATE 
+         SET status = 'registered', registered_by = EXCLUDED.registered_by, registered_at = now()
+         WHERE session_enrollments.status = 'cancelled';`,
         [sessionId, studentIdsToEnroll, adminActorId]
       );
 
@@ -880,7 +910,7 @@ export async function previewEnrollStudents(
   }
 
   const { rows: countRows } = await pool.query(
-    `SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1;`,
+    `SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1 AND status <> 'cancelled';`,
     [sessionId]
   );
   let simulatedEnrolled = parseInt(countRows[0].total, 10);
@@ -905,7 +935,7 @@ export async function previewEnrollStudents(
       sp.identifier, sp.full_name, u.id AS user_id, u.status AS user_status,
       EXISTS(
         SELECT 1 FROM session_enrollments se 
-        WHERE se.session_id = $1 AND se.student_id = u.id
+        WHERE se.session_id = $1 AND se.student_id = u.id AND se.status <> 'cancelled'
       ) AS is_enrolled_here,
       (
         SELECT es3.name FROM session_enrollments se3
@@ -913,6 +943,7 @@ export async function previewEnrollStudents(
         WHERE se3.student_id = u.id 
           AND es3.id <> $1 
           AND es3.status <> 'cancelled'
+          AND se3.status <> 'cancelled'
           AND (es3.starts_at < $4 AND es3.ends_at > $3)
         LIMIT 1
       ) AS overlap_session_name,
@@ -1056,7 +1087,7 @@ export async function getCandidateStudents(sessionId: string): Promise<Candidate
   const s = sessionRows[0];
 
   const { rows: countRows } = await pool.query(
-    'SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1;',
+    "SELECT COUNT(*) AS total FROM session_enrollments WHERE session_id = $1 AND status <> 'cancelled';",
     [sessionId]
   );
   const current_enrolled = parseInt(countRows[0].total, 10);
@@ -1074,12 +1105,17 @@ export async function getCandidateStudents(sessionId: string): Promise<Candidate
       u.status AS user_status,
       EXISTS(
         SELECT 1 FROM session_enrollments se 
-        WHERE se.session_id = $1 AND se.student_id = u.id
+        WHERE se.session_id = $1 AND se.student_id = u.id AND se.status <> 'cancelled'
       ) AS is_enrolled_here,
       (
         SELECT es2.name FROM session_enrollments se2
         JOIN exam_sessions es2 ON es2.id = se2.session_id
-        WHERE se2.student_id = u.id AND es2.exam_id = $2 AND es2.id <> $1 AND es2.status <> 'cancelled'
+        WHERE se2.student_id = u.id 
+          AND es2.exam_id = $2 
+          AND es2.id <> $1 
+          AND es2.status <> 'cancelled'
+          AND se2.status <> 'cancelled'
+          AND (es2.ends_at > now() OR es2.status = 'published')
         ORDER BY es2.starts_at ASC
         LIMIT 1
       ) AS other_session_name,
@@ -1089,6 +1125,7 @@ export async function getCandidateStudents(sessionId: string): Promise<Candidate
         WHERE se3.student_id = u.id 
           AND es3.id <> $1 
           AND es3.status <> 'cancelled'
+          AND se3.status <> 'cancelled'
           AND (es3.starts_at < $4 AND es3.ends_at > $3)
         LIMIT 1
       ) AS overlap_session_name,
@@ -1205,7 +1242,7 @@ export async function resendSessionCredentials(
   let studentIds: string[] = [];
   if (targetStudentId) {
     const enr = await pool.query(
-      'SELECT student_id FROM session_enrollments WHERE session_id = $1 AND student_id = $2;',
+      "SELECT student_id FROM session_enrollments WHERE session_id = $1 AND student_id = $2 AND status <> 'cancelled';",
       [sessionId, targetStudentId]
     );
     if (enr.rows.length === 0) {
@@ -1214,7 +1251,7 @@ export async function resendSessionCredentials(
     studentIds = [targetStudentId];
   } else {
     const enrs = await pool.query(
-      'SELECT student_id FROM session_enrollments WHERE session_id = $1;',
+      "SELECT student_id FROM session_enrollments WHERE session_id = $1 AND status <> 'cancelled';",
       [sessionId]
     );
     studentIds = enrs.rows.map((r: any) => r.student_id);

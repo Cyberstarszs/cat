@@ -54,7 +54,7 @@ export async function getUserServicesAccess(
   }
 
   let defaultSpss = isMahasiswa;
-  let defaultNvivo = isMahasiswa;
+  let defaultNvivo = false; // Default NVivo: TIDAK diizinkan untuk semua peserta kecuali ada izin eksplisit dari admin
 
   // 2. Cek apakah ada override eksplisit dari admin
   const { rows } = await pool.query(

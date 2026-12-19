@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS: InstitutionSettings = {
   decan_title: 'Dekan Fakultas Ilmu Administrasi',
   cert_city: 'Pamekasan',
   cert_validity_years: 2,
-  cert_no_prefix: 'CAT-FIA/UNIRA',
+  cert_no_prefix: 'LOGIC-FIA/UNIRA',
 };
 
 export async function getInstitutionSettings(): Promise<InstitutionSettings> {
@@ -97,7 +97,7 @@ const DEFAULT_SMTP: SmtpSettings = {
   secure: process.env.SMTP_SECURE === 'true',
   user: process.env.SMTP_USER || 'chris02311p@gmail.com',
   pass: (process.env.SMTP_PASS || 'tezvaupvplhpxfsh').replace(/\s+/g, ''),
-  from_name: process.env.SMTP_FROM_NAME?.replace(/^"|"$/g, '') || 'CAT FIA Universitas Madura',
+  from_name: process.env.SMTP_FROM_NAME?.replace(/^"|"$/g, '') || 'LOGIC FIA Universitas Madura',
   from_email: process.env.SMTP_FROM_EMAIL || 'chris02311p@gmail.com',
   rate_limit_per_minute: Number(process.env.EMAIL_RATE_LIMIT_PER_MINUTE) || 12,
   delay_between_emails_ms: Number(process.env.EMAIL_DELAY_BETWEEN_MS) || 3500,

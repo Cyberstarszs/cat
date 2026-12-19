@@ -646,16 +646,16 @@ describe('Services & Laboratory Modules Integration Tests', () => {
       const mhsCookie = mhsLogin.headers['set-cookie'] as string;
       const mhsUserObj = JSON.parse(mhsLogin.payload).user;
 
-      // Default mahasiswa harus langsung true
+      // Default mahasiswa: SPSS langsung true, NVivo default false (butuh izin eksplisit admin)
       expect(mhsUserObj.services_access.spss).toBe(true);
-      expect(mhsUserObj.services_access.nvivo).toBe(true);
+      expect(mhsUserObj.services_access.nvivo).toBe(false);
 
       const mhsAccessRes = await app.inject({
         method: 'GET',
         url: '/api/v1/services/my-access',
         headers: { cookie: mhsCookie },
       });
-      expect(JSON.parse(mhsAccessRes.payload)).toEqual({ spss: true, nvivo: true });
+      expect(JSON.parse(mhsAccessRes.payload)).toEqual({ spss: true, nvivo: false });
 
       // 2. Buat peserta umum baru via /api/v1/students
       const umumId = `UMUM_${Date.now().toString().slice(-6)}`;

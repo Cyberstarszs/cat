@@ -300,9 +300,9 @@ export async function generateCertificatePDFBuffer(
       info: {
         Title: `Sertifikat Uji Kompetensi - ${cert.student_name || 'Peserta'}`,
         Author: `${settings.faculty_name || 'Fakultas Ilmu Administrasi'} - ${settings.university_name || 'Universitas Madura'}`,
-        Subject: `Sertifikat Kelulusan Uji Kompetensi CAT - ${cert.certificate_no || ''}`,
-        Keywords: 'CAT, FIA, UNIRA, Sertifikat, Kelulusan, Kompetensi',
-        Creator: 'Sistem CAT LOGIC FIA Universitas Madura',
+        Subject: `Sertifikat Kelulusan Uji Kompetensi LOGIC - ${cert.certificate_no || ''}`,
+        Keywords: 'LOGIC, FIA, UNIRA, Sertifikat, Kelulusan, Kompetensi',
+        Creator: 'Sistem LOGIC FIA Universitas Madura',
         Producer: 'PDFKit Engine v0.20',
         CreationDate: new Date(cert.issued_at || Date.now()),
       },

@@ -70,7 +70,7 @@ export async function generateSessionCredentialsPDF(
       autoFirstPage: true,
       info: {
         Title: `Kartu Kredensial Peserta - ${session.code}`,
-        Author: 'FIA Universitas Madura CAT System',
+        Author: 'FIA Universitas Madura LOGIC System',
         Subject: `Kartu Login Ujian Sesi ${session.name}`,
       },
     });
@@ -286,7 +286,7 @@ export async function generateSessionBapPDFBuffer(
      JOIN users u ON u.id = se.student_id
      LEFT JOIN attempts a ON a.enrollment_id = se.id
      LEFT JOIN results r ON r.attempt_id = a.id
-     LEFT JOIN attempt_events ae ON ae.attempt_id = a.id AND ae.event_type IN ('tab_switch', 'fullscreen_exit', 'window_blur')
+     LEFT JOIN attempt_events ae ON ae.attempt_id = a.id AND ae.event_type IN ('tab_switch', 'fullscreen_exit', 'devtools_attempt')
      WHERE se.session_id = $1
      GROUP BY sp.identifier, sp.full_name, sp.institution, u.role, se.status, a.id, r.score, r.passed
      ORDER BY sp.identifier ASC;`,
@@ -333,7 +333,7 @@ export async function generateSessionBapPDFBuffer(
       autoFirstPage: true,
       info: {
         Title: `Berita Acara Pelaksanaan - ${session.code}`,
-        Author: 'FIA Universitas Madura CAT System',
+        Author: 'FIA Universitas Madura LOGIC System',
       },
     });
 
@@ -359,12 +359,12 @@ export async function generateSessionBapPDFBuffer(
 
     // Judul Dokumen
     doc.fontSize(13).font('Helvetica-Bold').fillColor('#0f172a').text('BERITA ACARA PELAKSANAAN UJIAN (BAP)', { align: 'center' });
-    doc.fontSize(10).font('Helvetica-Bold').fillColor('#475569').text(`SISTEM COMPUTER ASSISTED TEST (CAT) FIA UNIRA`, { align: 'center' });
+    doc.fontSize(10).font('Helvetica-Bold').fillColor('#475569').text(`SISTEM LOGIC (LEADERSHIP, GOVERNANCE, INNOVATION, & CONNECTIFIY) FIA UNIRA`, { align: 'center' });
     doc.moveDown(1.2);
 
     // Narasi BAP
     doc.fontSize(9.5).font('Helvetica').fillColor('#1e293b').text(
-      `Pada hari ini, ${formatWib(session.starts_at)}, telah dilaksanakan Uji Kompetensi Berbasis Komputer (CAT) dengan rincian jadwal dan pelaksanaan sebagai berikut:`,
+      `Pada hari ini, ${formatWib(session.starts_at)}, telah dilaksanakan Uji Kompetensi LOGIC dengan rincian jadwal dan pelaksanaan sebagai berikut:`,
       { align: 'justify', lineGap: 3 }
     );
     doc.moveDown(0.8);

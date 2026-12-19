@@ -16,6 +16,7 @@ export default defineConfig({
       'tests/integration/theses.test.ts',
       'tests/integration/download-integrity.test.ts',
       'tests/integration/instant-exam-completion.test.ts',
+      'tests/integration/exam-rules-sessions-bugs.test.ts',
     ],
   },
 });
